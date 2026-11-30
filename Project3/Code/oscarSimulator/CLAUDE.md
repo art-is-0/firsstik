@@ -14,23 +14,26 @@ There is no build, lint, or test setup yet. Dependencies are in `requirements.tx
 
 ## How to work with the user
 
+- **Major edits (LLM usage Level 3, Skeleton, and above) only when the user explicitly asks for them.** The user is focused on learning the logic needed to write the code, and would rather spend longer piecing it together themselves than get a finished answer. Hold back from writing major pieces of code. Default to explaining, hinting, pointing at the relevant lines, and asking guiding questions. Learning is the central goal.
+- How the simulator works should be clear from `README.md` and the docstrings and comments in the files. Read those first. If something is still unclear, ask the user rather than guessing.
 - The learning goal is understanding. **Explain the concepts and ask before writing large pieces of code.** Prefer small, testable functions over a finished pipeline. When reviewing, list bugs and explain the fixes rather than silently rewriting the user's code.
-- Report text: only spelling and grammar help is allowed. Code may be LLM-assisted (see the disclosure rule under Conventions).
+- Report text: at most Level 1 (Language only), meaning spelling, grammar and minor phrasing. Never draft or rewrite report sections; the course forbids it. Code may be LLM-assisted (see the disclosure rule under Conventions).
+- The user must be able to explain every piece of code, equation and result in their own words (course Principle 3). Never fabricate results, numerical values or references. Any reference you suggest has to be checked against the actual source before the user cites it.
 - Randomness: create one `np.random.Generator` once at the top and pass it into functions and classes. Never create a new one inside them. Spawn independent train, validation and test streams with `np.random.SeedSequence(2026).spawn(3)`.
 - Verify before reporting results: test the simulator and the matcher with known answers. Examples: the depth histogram against the analytic curve, Poisson variance close to the mean, the Compton-edge formula.
 
 ## Running
 
-- Notebook: open `spectrum_generator.ipynb` with the working directory set to `proj3/`; it imports from the `.py` modules here (currently still `from spectrum_generator import ...`, which needs updating to `data_reader`).
+- Notebook: open `spectrum_generator.ipynb` with the working directory set to `Code/oscarSimulator/`; it imports from the `.py` modules here (currently still `from spectrum_generator import ...`, which needs updating to `data_reader`).
 - Module CLI: `python data_reader.py [path/to/xcom.html]` prints a summary of the parsed arrays.
 
 ## Architecture (current state)
 
-- `data_reader.py` (formerly `spectrum_generator.py`): data loading only. It also defines every data path (`DATA_DIR`, `REFERENCE_DIR`, `MEASURED_DIR`, `BACKGROUNDS_DIR`, `DATASETS_DIR`, `FIG_DIR`, `DEFAULT_*_PATH`); use these constants rather than hard-coded paths. Parses the saved NIST XCOM page `data/reference/XCOM_ Photon Cross Sections Data for LaBr3.html` (windows-1252 encoded) by collecting `<pre>` blocks and keeping rows whose last 8 fields are numeric. `read_xcom_table()` returns a dict with `"energyKeV"` and one cm²/g array per column (`coherent_scattering_cm2_g`, `incoherent_scattering_cm2_g` (= Compton), `photoelectric_cm2_g`, `pair_nuclear_cm2_g`, `pair_electron_cm2_g`, `total_with_coherent_cm2_g`, `total_without_coherent_cm2_g`). Energy is converted from MeV to keV, and absorption-edge and duplicate-energy rows are kept (11 duplicates, all below 40 keV).
+- `data_reader.py` (formerly `spectrum_generator.py`): data loading only, including `readSpectraPerDetector(rootPath, histogramName)`, which reads a TH2 (energy × detector) from an OSCAR .root file with uproot and returns `(binCentres, counts[detector, channel], axisTitle)`. It also defines every data path (`DATA_DIR`, `REFERENCE_DIR`, `MEASURED_DIR`, `BACKGROUNDS_DIR`, `DATASETS_DIR`, `FIG_DIR`, `DEFAULT_*_PATH`); use these constants rather than hard-coded paths. Parses the saved NIST XCOM page `data/reference/XCOM_ Photon Cross Sections Data for LaBr3.html` (windows-1252 encoded) by collecting `<pre>` blocks and keeping rows whose last 8 fields are numeric. `read_xcom_table()` returns a dict with `"energyKeV"` and one cm²/g array per column (`coherent_scattering_cm2_g`, `incoherent_scattering_cm2_g` (= Compton), `photoelectric_cm2_g`, `pair_nuclear_cm2_g`, `pair_electron_cm2_g`, `total_with_coherent_cm2_g`, `total_without_coherent_cm2_g`). Energy is converted from MeV to keV, and absorption-edge and duplicate-energy rows are kept (11 duplicates, all below 40 keV).
 - `detector.py`: `LaBr3Detector` holds the geometry, density and XCOM dict. `interpolatedLinearAttinuation(keVEnergy, process)` interpolates one XCOM column (by its key) in log-log space and returns 1/cm. It also has the FWHM and efficiency curves and the first-interaction sampler.
 - `spectrum_parts.py`: pure functions for spectrum components (e.g. the Klein–Nishina Compton continuum).
 - `background_estimation.py`: `snipBackground(counts, maxHalfWindow, useLogLogSqrt=False)`, the SNIP algorithm. It is identical to ROOT `TSpectrum::Background` for a fixed window, and `maxHalfWindow` may also be a per-channel array.
-- `extract_backgrounds.py`: reads the `energy_cal_labr` TH2 (30 detectors × 16384 bins of 1 keV) from an OSCAR .root file in `data/measured/`, smooths it (σ = 5 bins), and runs SNIP with half-window 1.5 × FWHM(E). It writes `data/backgrounds/backgrounds_<file>.npz` (check plots go to `figures/`) with `keVBinCentres`, `counts`, `background` and the settings. The real spectra are what the parametric background family should be fitted to. It reads the file with uproot, so no ROOT installation is needed. Only the optional `--compare-root` check, against `TSpectrum::Background`, needs PyROOT. For that, `thisroot.sh` fails in Claude's shell, so export `ROOTSYS=$HOME/root`, `PATH`, `LD_LIBRARY_PATH` and `PYTHONPATH=$HOME/root/lib` directly.
+- `extract_backgrounds.py`: reads (with `readSpectraPerDetector` from `data_reader.py`) the `energy_cal_labr` TH2 (30 detectors × 16384 bins of 1 keV) from an OSCAR .root file in `data/measured/`, smooths it (σ = 5 bins), and runs SNIP with half-window 1.5 × FWHM(E). It writes `data/backgrounds/backgrounds_<file>.npz` (check plots go to `figures/`) with `keVBinCentres`, `counts`, `background` and the settings. The real spectra are what the parametric background family should be fitted to. It reads the file with uproot, so no ROOT installation is needed. Only the optional `--compare-root` check, against `TSpectrum::Background`, needs PyROOT. For that, `thisroot.sh` fails in Claude's shell, so export `ROOTSYS=$HOME/root`, `PATH`, `LD_LIBRARY_PATH` and `PYTHONPATH=$HOME/root/lib` directly.
 - `photon_transport_mc.py`: a toy photon-transport Monte Carlo for one bare crystal. It tracks photoelectric, Compton and pair production events, including both 511 keV photons. It gives SE/FE, DE/FE, peak-to-total and full-energy efficiency; these set the centre values for the randomised escape-peak intensities. Run it with `--check` to verify the Klein–Nishina sampler. A plain run (about 1 M photons × 113 energies from 100 keV to 20 MeV, a few minutes) writes `data/reference/escape_ratios_LaBr3.csv`. Load that with `read_escape_ratios()` from `data_reader.py` and interpolate with `np.interp`. Re-run it if the geometry or source distance in `detector.py` changes; the CSV header records the settings used.
   - XCOM column map (verified against the HTML header): 0 energy (MeV), 1 coherent, 2 incoherent (Compton), 3 photoelectric, 4 pair (nuclear field), 5 pair (electron field), 6 total with coherent, 7 total without coherent. Mass attenuation coefficients are in cm²/g.
 - `spectrum_generator.ipynb`: all the physics lives here (work in progress).
@@ -46,7 +49,7 @@ There is no build, lint, or test setup yet. Dependencies are in `requirements.tx
 - `simulate.py`: skeleton (Level 3) for the spectrum simulator. The flow is `drawSpectrumParameters` (the only randomness) → `peakResponse` per full-energy peak → `expectedSpectrum` (sum, background, threshold, rebin, labels) → `simulateSpectrum` (one Poisson draw) → `makeDataset`/`saveDataset` to `data/datasets/`. Labels are peak positions in fractional channels plus type/area/FWHM, padded with NaN. The user writes the function bodies; `DEFAULT_SETTINGS` holds placeholder ranges.
 - `compare_simulation.py [dataset|all] [--detector N]`: overlays a simulated spectrum on a measured OSCAR spectrum from `data/measured/` (28Si `energy_cal_labr`, 1 keV bins; 27Al/106Pd `h_LaBr3_energy`, 2 keV bins, 32 detectors, detector 4 empty). The target is read from the file name and selects the peak list in `TARGETS`. Peak areas and the background level come from one weighted NNLS fit with the 28Si background shape (no background is extracted from the other datasets). Saves `figures/compare_simulation_<target>_detector<N>.png`.
 - Background model: `fitBackgroundCoefficients` fits a cubic in ln B from 500 to 11000 keV. Below 500 keV, `lowEnergyBackgroundRatios` provides each 28Si detector's measured shape relative to 500 keV, including the hump at about 150-250 keV (backscatter, multiple scattering, La-138 beta). `backgroundShape(..., lowEnergyRatio, keVLowGrid, humpScale)` joins them continuously. `simulate.py` draws `humpScale` in `humpScaleRange` (0.5-2). The hump is never labelled.
-- Folder layout: code in `proj3/`; `figures/` for plots; `data/reference/` (XCOM, escape table), `data/measured/` (.root, git-ignored), `data/backgrounds/` (SNIP .npz), `data/datasets/` (simulated, git-ignored).
+- Folder layout: code in `Code/oscarSimulator/`; `figures/` for plots; `data/reference/` (XCOM, escape table), `data/measured/` (.root, git-ignored), `data/backgrounds/` (SNIP .npz), `data/datasets/` (simulated, git-ignored).
 
 ## ML design (summary of the handoff)
 
@@ -104,4 +107,24 @@ Simulate in keV, then convert to channels, then sample:
 - Variable names carry units as camelCase prefixes or suffixes (`keVEnergies`, `cmRadius`, `g_cm3Density`, `*_cm2_g`). The user deliberately renamed the handoff's snake_case names to this style, so keep it. The unit in a name must match the quantity: linear attenuation is 1/cm, mass attenuation is cm²/g. Energies are in keV throughout.
 - Terminology: say **peak**, not "line", for gamma energies in names, docstrings and text (e.g. `keVPeakEnergy`). Where it could be ambiguous, say "full-energy peak" versus "single-/double-escape peak".
 - Physics assumptions are documented in docstrings (`Assumptions:` / `Limitations:`) with literature references (Knoll, Leo). Add references when introducing new formulas.
-- **Generative-AI disclosure is a course requirement.** Any function written with LLM help at **Level 2 or higher** must get an `LLM usage: Level N (Label)` line in its docstring; Level 0–1 (None, Debugging) need no docstring tag. The levels are 0–4: None, Debugging, Snippet, Skeleton, Substantial. `UsesOfGenerativeAI.md` must get a matching table row per file or notebook describing what was done. Update both whenever you contribute code. The report needs an LLM declaration after the conclusions.
+- **Generative-AI disclosure is a course requirement.** The authoritative rules are in `../../LLM_Usage_Declaration_Guidelines.md` (Project3 root); read it when unsure. Code levels are 0–4: None, Debugging, Snippet, Skeleton, Substantial. Update the in-code tag and `UsesOfGenerativeAI.md` every time you contribute code:
+  - **Level 2+ function or class:** add an `LLM-assisted` docstring section stating the tool, the level, the role (what the LLM did) and the modifications/verification (what the user changed or checked):
+    ```
+    LLM-assisted
+    ------------
+    Tool: Claude (Claude Code, <model>, <month year>)
+    Level: N (Label)
+    Role: ...
+    Modifications: ...
+    ```
+    Older code uses a one-line `LLM usage: Level N (Label)` tag. Leave it as it is unless the user asks for it to be converted.
+  - **Level 1 (an LLM found a bug and the user fixed it):** add a code comment at the fix.
+  - **Blocks shorter than a function:** add an inline comment, e.g. `# LLM (Claude): suggested ...; verified by ...`.
+  - **Notebooks:** add a Markdown cell directly above each assisted code cell: `> **LLM note:** ... (Level N) ...`.
+  - **File/notebook table:** each file or notebook gets a row in `UsesOfGenerativeAI.md` with its level and a description.
+  - **Not declared:** explaining concepts that the user then writes up in their own words, a literature search where every citation was verified, and brainstorming.
+  - **Report:** it needs an appendix titled **"Appendix: Use of AI/LLM Tools"** containing:
+    - A.1: the tools used, with versions and dates.
+    - A.2: a table with the text level per report section, at most Level 1. Even grammar checks must be listed.
+    - A.3: a table with the code level per file.
+  - **Before submission:** go through the summary checklist in §8 of the guidelines.

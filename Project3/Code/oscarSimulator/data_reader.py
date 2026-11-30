@@ -10,6 +10,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import numpy as np
+import uproot
 
 
 # Folder layout (all paths relative to this file, so scripts work from any working directory)
@@ -146,6 +147,28 @@ def read_escape_ratios(
     columnNames = lines[0].split(",")
     values = np.loadtxt(lines[1:], delimiter=",", ndmin=2)
     return {name: values[:, column] for column, name in enumerate(columnNames)}
+
+
+def readSpectraPerDetector(rootPath, histogramName):
+    """Read a TH2 (x: energy or channel, y: detector) into NumPy arrays.
+
+    returns:
+        binCentres: (channels,plot) x-axis bin centres (keV for the calibrated histogram)
+        counts: (detectors, channels) counts per bin for each detector
+        axisTitle: x-axis title, to record the unit
+
+    LLM usage: Level 4 (Substantial).
+    """
+    with uproot.open(rootPath) as rootFile:
+        if histogramName not in rootFile:
+            available = ", ".join(sorted({key.split(";")[0] for key in rootFile.keys()}))
+            raise KeyError(f"No histogram '{histogramName}' in {rootPath}. Available: {available}")
+        histogram = rootFile[histogramName]
+        counts = np.asarray(histogram.values(), dtype=float).T  # values() is (x, y) without flow bins
+        xAxis = histogram.axis(0)
+        binCentres = np.asarray(xAxis.centers(), dtype=float)
+        axisTitle = str(xAxis.member("fTitle"))
+    return binCentres, counts, axisTitle
 
 
 def main() -> None:
