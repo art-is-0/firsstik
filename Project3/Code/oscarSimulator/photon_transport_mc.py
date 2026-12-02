@@ -409,7 +409,7 @@ def main() -> None:
     args = argumentParser.parse_args()
 
     randomGenerator = np.random.default_rng(args.seed)
-    detector = LaBr3Detector(randomGenerator)
+    detector = LaBr3Detector() #LaBr3Detector(randomGenerator)
 
     if args.check:
         checkKleinNishinaSampler(randomGenerator)
