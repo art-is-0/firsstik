@@ -36,10 +36,12 @@ class MultiKernelBlock(nn.Module):
         concat_channels = input_channels * len(kernel_sizes)
 
         # Normalise + activate the concatenated features, then mix with a 1x1 conv
+        # LLM Assisted: suggested that we use sequential to do the underneeth
         self.post_concat = nn.Sequential(
             nn.BatchNorm1d(concat_channels),
             act(),
         )
+        
         self.mix = nn.Sequential(
             nn.Conv1d(concat_channels, out_channels, kernel_size=1),
             nn.BatchNorm1d(out_channels),
@@ -81,7 +83,7 @@ class UNet(nn.Module):
                  pooling: type[nn.Module],
                  activationenc: list[callable],
                  activationdec: list[callable], 
-                 features: tuple[int] = (16, 32, 64),
+                 features: tuple[int] = (32, 64, 128),
                  MK_kernel_sizes = (1, 3, 5),
                  # stem kernel, up kernel, decoder kernel
                  kernel_sizes = (7, 3, 5)):
@@ -95,6 +97,7 @@ class UNet(nn.Module):
         self.encoder = nn.ModuleList()
         self.decoder = nn.ModuleList()
         self.pool = pooling(kernel_size=2, stride=2)
+        self.features = features
         
         self.stem_conv = nn.Conv1d(input_channels, in_channels, kernel_size=kernel_sizes[0], padding=kernel_sizes[0]//2)
 
@@ -123,6 +126,8 @@ class UNet(nn.Module):
 
     def forward(self, x: torch.Tensor):
         skip_connections = []
+
+        assert (x.shape[2] % pow(2, len(self.features)-1) == 0), 'Spectra dimensions are not divisible by 2^(len(self.features)-1)'
 
         x = self.stem_conv(x)
 
