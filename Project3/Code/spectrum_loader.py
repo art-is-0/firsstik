@@ -5,6 +5,8 @@ from torch.utils.data import Dataset, DataLoader
 from torchvision import datasets
 from torchvision.transforms import v2
 
+import matplotlib.pyplot as plt
+
 
 ROOT = Path(__file__).resolve().parent.parent
 DATASET_PATH = ROOT / 'Code' / 'oscarSimulator' / 'data' / 'datasets' / 'seed2026'
@@ -64,6 +66,16 @@ def load_dataset(labels=(0,1,2)):
 
 
 if __name__ == '__main__':
-    trainDataloader, valDataloader, testDataloader = load_dataset()
+    trainDataloader, valDataloader, testDataloader = load_dataset([0])
 
-    print(next(iter(trainDataloader))[0].size())
+    counts, labels = next(iter(valDataloader))
+
+    counts = counts[0].squeeze()
+    labels = labels[0].squeeze()
+    print(labels.sum())
+
+    plt.plot(counts, 'k')
+    labels = np.nonzero(labels)
+    plt.vlines(labels, counts.min(), counts.max(), linestyles='--', alpha=0.3, colors='green')
+    plt.yscale('log')
+    plt.show()

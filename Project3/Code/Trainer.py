@@ -58,7 +58,7 @@ class MeterUNet(Meter):
 
         metrics = {
                     "loss": loss_metric,
-                    'mean_dice': mean_dice,
+                    'mean_F0.5': mean_dice,
                 }            
 
         return metrics 
@@ -111,7 +111,7 @@ class Trainer:
                  num_epochs: int,
                  start_epoch: int = 0,
                  save_hyperparams: dict | None = None,
-                 tracking_metric = 'mean_dice',
+                 tracking_metric = 'mean_F0.5',
                  metric_min_max = 'min'
                  ):
 
@@ -210,7 +210,7 @@ class Trainer:
         # Main loop
         loop = tqdm(dataloader, total=len(dataloader), leave=False)
         for batch in loop:
-            inputs, targets = batch['image'], batch['label']
+            inputs, targets = batch[0], batch[1]
             if phase == "train":
                 loss, logits = self._compute_loss_and_outputs(inputs, targets)
                 self.optimizer.zero_grad()
@@ -297,3 +297,83 @@ class Trainer:
 
         except Exception as e:
             print(f"Failed to save metrics: {e}")
+
+
+
+def BraTS_Learn():
+    """Changeable function to run Trainer for BraTS dataset"""
+    device = 'cuda' if torch.cuda.is_available() else 'cpu'
+
+    from UNet import UNet
+    from spectrum_loader import load_dataset
+
+    train_dataloader, val_dataloader, _= load_dataset((0))
+    train_loader = train_dataloader
+    val_loader = val_dataloader
+
+    # Model hyperparameters
+    input_channels = 1
+    in_channels = 16
+    out_channels = 1
+    pooling = nn.MaxPool1d
+    features = (16, 32, 64, 96, 128)
+    aenc = [nn.GELU]*len(features)
+    adec = [nn.GELU]*(len(features)-1)
+
+
+    # Training hyperparameters
+    criterion = FBetaLoss(beta=0.5)
+    lr = 0.0001
+    max_epochs = 50
+    start_epoch = 0
+
+    # Saving hyperparameters
+    hyperparameters = {
+            "Loss Function": type(criterion).__name__,
+            "Lr" : lr,
+            "Activation Function Encoder and Bottleneck": aenc[0].__name__,
+            "Activation Function Decoder": adec[0].__name__,
+            "Input channels": input_channels,
+            "In channels": in_channels,
+            "Out channels": out_channels,
+            "Features": features,
+            "Pooling" : pooling
+        }
+
+    # Model
+    model = UNet(input_channels, 
+                in_channels, 
+                out_channels, 
+                pooling,
+                aenc,
+                adec,
+                features,
+                MK_kernel_sizes=(3,7,15)).to(device)
+
+    # Trainer
+    trainer = Trainer(model, 
+                      train_loader,
+                      val_loader,
+                      MeterUNet,
+                      criterion,
+                      lr,
+                      max_epochs,
+                      start_epoch=start_epoch,
+                      save_hyperparams=hyperparameters)
+
+    # GELU Mish
+    # load_path = r"/home/mlproject/ray_results/train_UNet_2026-05-23_16-58-55/train_UNet_af073_00000_0_ActivationDec=ref_ph_16d9e6cf___ref_ph_683b1f3b___ref_ph_568ce765___ref_ph_4099f609___ref_ph_c7ba983e___r_2026-05-23_16-58-55/checkpoint_000000/checkpoint.pt"
+    load_path = None
+
+    metrics_filename = f"GELU-GELU_{max_epochs}.json"
+    if load_path is not None:
+        trainer.load_pretrain_model(load_path)
+
+    trainer.run()
+    trainer._save_train_history(metrics_filename)
+    print(trainer.metrics)
+
+# Check main
+if __name__ == '__main__':
+     # This code won't run if this file is imported.
+    BraTS_Learn()
