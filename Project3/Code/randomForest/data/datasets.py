@@ -4,9 +4,7 @@ Loading oscarSimulator datasets, and unpacking visible peak labels
 
 import json
 from pathlib import Path
-
 import numpy as np
-
 from config import ALLOWED_PEAK_TYPES, DATASETS_DIR, MIN_SIGNIFICANCE, SIMULATOR_DIR
 
 
