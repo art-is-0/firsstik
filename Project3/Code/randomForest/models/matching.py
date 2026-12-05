@@ -47,12 +47,16 @@ def extractPeaksFromProbabilities(
     nCh = probs.size
     peakChannels = np.empty(peakIndices.size, dtype=float)
     for k, idx in enumerate(peakIndices):
-        lo = max(0, idx - centroidHalfWindow)
-        hi = min(nCh, idx + centroidHalfWindow + 1)
-        weights = smoothed[lo:hi]
-        centers = np.arange(lo, hi, dtype=float) + 0.5
-        weightSum = weights.sum()
-        peakChannels[k] = np.sum(centers * weights) / weightSum if weightSum > 0 else idx + 0.5
+        halfHeight = 0.5 * smoothed[idx]
+        lo = idx
+        while lo > 0 and smoothed[lo - 1] >= halfHeight:
+            lo -= 1
+        hi = idx
+        while hi < nCh - 1 and smoothed[hi + 1] >= halfHeight:
+            hi += 1
+        weights = smoothed[lo:hi + 1]
+        centers = np.arange(lo, hi + 1, dtype=float) + 0.5
+        peakChannels[k] = np.sum(centers * weights) / np.sum(weights)
         
     peakScores = smoothed[peakIndices]
     return peakChannels, peakScores

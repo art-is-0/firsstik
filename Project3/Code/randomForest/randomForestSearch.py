@@ -49,8 +49,8 @@ SEED = 2026
 LABELS = (0, 1, 2)      # fullEnergy, singleEscape, doubleEscape
 SIGNIFICANCE = 7
 BETA = 0.5
-MAX_TRAIN_SPECTRA = 500 # set None for all 2000 spectra once ready for final run
-MAX_VAL_SPECTRA = 200   # Set None for all 500 validation spectra
+MAX_TRAIN_SPECTRA = None # set None for all 2000 spectra once ready for final run
+MAX_VAL_SPECTRA = None   # Set None for all 500 validation spectra
 
 
 def extractArrays(dataloader, maxSpectra=None):
@@ -496,13 +496,13 @@ def main():
     else:
         xTrain, yTrainSoft, yTrainBin, valFeaturesList, valSoftLabels, valRawDataset = prepareSharedData()
         yTrain = yTrainSoft if args.rf_type == "regressor" else yTrainBin
-        params = {"n_estimators": 150, "max_depth": 12, "max_features": "sqrt", "min_samples_leaf": 4}
+        params = {"n_estimators": 150, "max_depth": None, "max_features": 0.6, "min_samples_leaf": 5}
         rfCls = RandomForestRegressor if args.rf_type == "regressor" else RandomForestClassifier
         model = rfCls(**params, oob_score=True, n_jobs=-1, random_state=SEED)
         trainer = RandomForestTrainer(
             model, xTrain, yTrain, valFeaturesList, valSoftLabels,
             valRawDataset=valRawDataset, modelMode=args.rf_type,
-            saveHyperparams=params
+            saveHyperparams=params, probThreshold=0.60
         )
         valMetrics, valPreds = trainer.run(
             save=True, metricsFilename=f"RandomForest_{args.rf_type}_sig{SIGNIFICANCE}.json"
@@ -512,6 +512,7 @@ def main():
             valPreds[0],
             valRawDataset,
             spectrumIndex=0,
+            probThreshold=0.60,
             savePath=PROJECT_DIR / "Figures" / "randomForest" / f"RF_{args.rf_type}_example0.png"
         )
 
