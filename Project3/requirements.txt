@@ -6,9 +6,12 @@ numpy>=2.5.4
 scipy>=1.18.1
 matplotlib>=3.11.2
 uproot>=5.7.8        # reads .root files without a ROOT installation (extract_backgrounds.py)
-
+uncertainties >= 3.2.3
 # Running spectrum_generator.ipynb
 ipykernel>=7.4.0
+
+# pytorch
+torch
 
 # Not needed: ROOT/PyROOT. It is only used by the optional
 # `extract_backgrounds.py --compare-root` check against TSpectrum::Background.
