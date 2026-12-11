@@ -1,0 +1,17 @@
+Date: 2026-12-10 08:44:46
+------------------------------
+Model: UNet
+Labels: (0, 1, 2), Significance: > 7
+lr: 0.0003
+aenc: ReLU
+adec: ReLU
+inputChannels: 1
+inChannels: 32
+outChannels: 1
+features: (64, 128, 256, 512)
+pooling: AvgPool1d
+mkKernals: (3, 5, 11)
+beta: 0.7
+alpha: 0.6
+criterion: BCE_FBetaLoss
+Epochs: 19

@@ -1,0 +1,8 @@
+Date: 2026-12-05 09:59:24
+------------------------------
+Model: RandomForestRegressor (regressor)
+Labels: (0, 1, 2), Significance: > 7
+n_estimators: 150
+max_depth: 12
+max_features: sqrt
+min_samples_leaf: 4

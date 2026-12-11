@@ -1,0 +1,137 @@
+{
+  "scipy.find_peaks": {
+    "name": "scipy.find_peaks",
+    "tp": 5621,
+    "fp": 1381,
+    "fn": 2525,
+    "microPrecision": 0.8027706369608684,
+    "microRecall": 0.6900319175055242,
+    "microF1": 0.7421441774491683,
+    "microFBeta": 0.7773690324722023,
+    "beta": 0.5,
+    "meanPrecision": 0.7630154645637844,
+    "sePrecision": 0.008174320264613507,
+    "meanRecall": 0.7303781067363629,
+    "seRecall": 0.007016505486606027,
+    "meanF1": 0.7220085439976438,
+    "seF1": 0.005771906425360323,
+    "meanFBeta": 0.7416076155395219,
+    "seFBeta": 0.006921151543656267,
+    "precisionAt3": 0.7589098532494759,
+    "sePrecisionAt3": 0.011268369421748687,
+    "precisionAt5": 0.7955357142857143,
+    "sePrecisionAt5": 0.008429970030647712,
+    "calReadyRate": 0.9832285115303984,
+    "seCalReadyRate": 0.005879682111109901,
+    "cleanCalReadyRate": 0.04612159329140461,
+    "seCleanCalReadyRate": 0.00960371957157041,
+    "maeChannels": 2.9927613200294076,
+    "seMaeChannels": 0.06162524599971376,
+    "fitTimeSeconds": 0.0,
+    "inferMsPerSpectrum": 2.0010544099786784,
+    "complexity": "4 hand-tuned parameters (non-learned)",
+    "peakAp": 0.5853250978104712,
+    "channelConfusionMatrix": [
+      [
+        3041046,
+        156316
+      ],
+      [
+        7272,
+        44432
+      ]
+    ],
+    "channelRocAuc": 0.9651521782045959,
+    "channelPrAuc": 0.2141910763503666
+  },
+  "Logistic Regression": {
+    "name": "Logistic Regression",
+    "tp": 4833,
+    "fp": 1762,
+    "fn": 3313,
+    "microPrecision": 0.732827899924185,
+    "microRecall": 0.5932973238399214,
+    "microF1": 0.6557221355403297,
+    "microFBeta": 0.6999073162254532,
+    "beta": 0.5,
+    "meanPrecision": 0.6919376793184795,
+    "sePrecision": 0.008440592382378799,
+    "meanRecall": 0.6274097479199634,
+    "seRecall": 0.007821259418365313,
+    "meanF1": 0.6328100597030641,
+    "seF1": 0.006215993834979819,
+    "meanFBeta": 0.6617832591209363,
+    "seFBeta": 0.007152567196074144,
+    "precisionAt3": 0.6953179594689027,
+    "sePrecisionAt3": 0.011902063940642969,
+    "precisionAt5": 0.7466889880952381,
+    "sePrecisionAt5": 0.009309899169472067,
+    "calReadyRate": 0.9643605870020965,
+    "seCalReadyRate": 0.008488399438615827,
+    "cleanCalReadyRate": 0.008385744234800839,
+    "seCleanCalReadyRate": 0.004175254929745417,
+    "maeChannels": 2.968379177842355,
+    "seMaeChannels": 0.07433151973412094,
+    "fitTimeSeconds": NaN,
+    "inferMsPerSpectrum": 0.7206170420104172,
+    "complexity": "37 linear weights (L2)",
+    "peakAp": 0.4551880767454689,
+    "channelConfusionMatrix": [
+      [
+        3135807,
+        61555
+      ],
+      [
+        12744,
+        38960
+      ]
+    ],
+    "channelRocAuc": 0.9348611932741878,
+    "channelPrAuc": 0.4553583663214634
+  },
+  "Random Forest": {
+    "name": "Random Forest",
+    "tp": 5339,
+    "fp": 772,
+    "fn": 2807,
+    "microPrecision": 0.8736704303714613,
+    "microRecall": 0.6554136999754481,
+    "microF1": 0.7489654204951954,
+    "microFBeta": 0.8191162933415159,
+    "beta": 0.5,
+    "meanPrecision": 0.8424070220001503,
+    "sePrecision": 0.0071449151530964565,
+    "meanRecall": 0.6957213471800967,
+    "seRecall": 0.0076652116874382425,
+    "meanF1": 0.7436828034148782,
+    "seF1": 0.005792554990119643,
+    "meanFBeta": 0.7949378506451626,
+    "seFBeta": 0.006065533852676603,
+    "precisionAt3": 0.954577218728162,
+    "sePrecisionAt3": 0.006023513127586035,
+    "precisionAt5": 0.9446428571428572,
+    "sePrecisionAt5": 0.005467855663365975,
+    "calReadyRate": 0.9769392033542977,
+    "seCalReadyRate": 0.006872452271026888,
+    "cleanCalReadyRate": 0.19077568134171907,
+    "seCleanCalReadyRate": 0.01799023266038211,
+    "maeChannels": 2.3493082238572205,
+    "seMaeChannels": 0.058936264793857496,
+    "fitTimeSeconds": NaN,
+    "inferMsPerSpectrum": 0.7212973679997958,
+    "complexity": "150 trees (d=None, mf=0.6, leaf=5)",
+    "peakAp": 0.7419207642616764,
+    "channelConfusionMatrix": [
+      [
+        3190141,
+        7221
+      ],
+      [
+        14745,
+        36959
+      ]
+    ],
+    "channelRocAuc": 0.9927782521002819,
+    "channelPrAuc": 0.8434390798555231
+  }
+}
