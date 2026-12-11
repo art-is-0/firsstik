@@ -17,6 +17,7 @@ import torch
 from scipy.ndimage import gaussian_filter1d
 from scipy.signal import find_peaks
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+from matplotlib.lines import Line2D
 
 # ---- Resolve paths------------------------------------------------------------
 RF_DIR = Path(__file__).resolve().parent    # Project3/Code/randomForest
@@ -43,14 +44,16 @@ from models.evaluation import evaluatePeakFinder
 from models.peakFinder import ExternalProbaPeakFinder
 from models.matching import extractPeaksFromProbabilities, matchPeaks
 from spectrum_loader import load_dataset
+import plotParams
+FULL = plotParams.FULL_WIDTH
 
 # ---- Shared experiment settings ----------------------------------------------
 SEED = 2026
 LABELS = (0, 1, 2)      # fullEnergy, singleEscape, doubleEscape
 SIGNIFICANCE = 7
 BETA = 0.5
-MAX_TRAIN_SPECTRA = None # set None for all 2000 spectra once ready for final run
-MAX_VAL_SPECTRA = None   # Set None for all 500 validation spectra
+MAX_TRAIN_SPECTRA = 500 # set None for all 2000 spectra once ready for final run
+MAX_VAL_SPECTRA = 200   # Set None for all 500 validation spectra
 
 
 def extractArrays(dataloader, maxSpectra=None):
@@ -245,7 +248,8 @@ class RandomForestTrainer:
                 "peak_recall": float(peakRes["meanRecall"]),
                 "peak_AP": float(peakRes["peakAp"]),
                 "precision_at_3": float(peakRes["precisionAt3"]),
-                "cal_ready_rate": float(peakRes["calReadyRate"])
+                "cal_ready_rate": float(peakRes["calReadyRate"]),
+                "maeChannels": float(peakRes["maeChannels"])
             })
         return valMetrics, valPreds
     
@@ -322,7 +326,7 @@ class RandomForestTrainer:
                 step=nTrees
             )
             if trial is not None:
-                trial.report(valMetrics["mean_F0.5_loss"], step=nTrees)
+                trial.report(valMetrics["peak_AP"], step=nTrees)
                 if trial.should_prune():
                     raise optuna.TrialPruned()
         return valMetrics
@@ -360,9 +364,9 @@ def runOptunaSearch(nTrials=25, modelMode="regressor"):
     
     mlflow.set_experiment(f"gamma-peaks-rf-{modelMode}")
     study = optuna.create_study(
-        direction="minimize",
+        direction="maximize",
         sampler=optuna.samplers.TPESampler(seed=SEED),
-        study_name=f"rf_{modelMode}_sig{SIGNIFICANCE}",
+        study_name=f"rf_{modelMode}_sig{SIGNIFICANCE}_ap",
         storage=f"sqlite:///{RF_DIR / 'rf_optuna.db'}",
         load_if_exists=True
     )
@@ -371,7 +375,7 @@ def runOptunaSearch(nTrials=25, modelMode="regressor"):
         params = {
             "n_estimators": trial.suggest_categorical("n_estimators", [100, 150, 200]),
             "max_depth": trial.suggest_categorical("max_depth", [6, 10, 14, 18, None]),
-            "max_features": trial.suggest_categorical("max_features", [0.1, "sqrt", 0.35, 0.6]),
+            "max_features": trial.suggest_categorical("max_features", ["sqrt", 0.35, 0.6, 0.8, 1.0]),
             "min_samples_leaf": trial.suggest_categorical("min_samples_leaf", [2, 5, 10])
         }
         with mlflow.start_run(nested=True, run_name=f"rf_trial_{trial.number}"):
@@ -384,104 +388,192 @@ def runOptunaSearch(nTrials=25, modelMode="regressor"):
                 saveHyperparams=params
             )
             valMetrics = trainer.runSearch(trial)
-            return valMetrics["mean_F0.5_loss"]
+            return valMetrics["peak_AP"]
     
     with mlflow.start_run(run_name=f"optimize_rf_{modelMode}"):
         study.optimize(objective, n_trials=nTrials)
         mlflow.log_params({f"best_{k}": v for k, v in study.best_params.items()})
-        mlflow.log_metric("best_mean_F0.5_loss", study.best_value)
+        mlflow.log_metric("best_peak_AP", study.best_value)
         print(f"\nBest trial -> FBetaLoss={study.best_value:.4f} | params={study.best_params}")
 
 
-def plotSpectrumPrediction(
-    counts, 
-    predProbs, 
-    valRawDataset, 
+def plotSpectrumComparison(
+    counts,
+    modelPredictions,
+    rawDataset,
     spectrumIndex=0,
-    probThreshold=0.5,
-    modelLabel="RF prediction",
-    savePath=None
+    savePath=None,
+    singleCol=False,
+    showDeltas=True,
+    printTable=False
 ):
     """
-    Plot spectrum (top, log scale) and predicted peak curve vs. true peaks 
-    (bottom), annotated with per-peak position differences ∆ = pred - true
-    (in channels).
+    Spectrum comparison plotter.
+    
+    - When `len(modelPredictions) == 1`: top spectrum shows color-coded
+      TP / FN / FP guides.
+    - When `len(modelPredictions) > 1`: top spectrum shows target true peaks.
+    
+    Parameters
+    ----------
+    modelPredictions : list of (label, predProbs, probThreshold) tuples
+    
+    LLM-assisted
+    ------------
+    Tool: Gemini (December 2026)
+    Role: Unified single- and multi-model spectrum comparison plot functions.
+    Modifications: Adjusted to make it work for scipy.find_peaks as well.
     """
     vis = getVisiblePeaks(
-        valRawDataset, spectrumIndex,
+        rawDataset, spectrumIndex,
         minSignificance=float(SIGNIFICANCE),
         allowedPeakTypes=LABELS
     )
-    predCh, _ = extractPeaksFromProbabilities(predProbs, probThreshold=probThreshold)
-    match = matchPeaks(predCh, vis["channel"], vis["fwhmChannels"])
+    nModels = len(modelPredictions)
+    isSingle = (nModels == 1)
     
-    matchedPred = set(match["matchedPredIdx"].tolist())
-    matchedTrue = set(match["matchedTrueIdx"].tolist())
-    fpCh = predCh[[j for j in range(predCh.size) if j not in matchedPred]]
-    fnCh = vis["channel"][[j for j in range(vis["channel"].size) if j not in matchedTrue]]
-    
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(11, 7.5), sharex=True)
-    
-    # Top panel: spectrum on log scale
-    ax1.plot(counts, "k", lw=0.8)
-    ax1.set_yscale("log")
-    ax1.set_ylabel("Counts")
-    
-    # Extent faint true (green) and predicted (blue/red) peak lines up into the
-    # top spectrum
-    for ch in vis["channel"]:
-        ax1.axvline(ch, color="green", alpha=0.22, lw=1.0)
-    for ch in predCh:
-        ax1.axvline(ch, color="C0", ls="--", alpha=0.22, lw=0.9)
-    
-    # Bottom panel: predicted curve + true peaks
-    ax2.plot(predProbs, color="C0", lw=1.2, label=modelLabel)
-    ax2.axhline(probThreshold, color="0.5", ls=":", lw=0.8, label=f"Threshold ({probThreshold:.2f})")
-    ax2.vlines(vis["channel"], 0.0, 1.0, colors="green", alpha=0.5, lw=1.2, label=f"True peaks ({vis['channel'].size})")
-    
-    if fpCh.size > 0:
-        ax2.vlines(fpCh, 0.0, 1.0, colors="red", ls="--", alpha=0.6, lw=1.0, label=f"FP ({fpCh.size})")
-    if fnCh.size > 0:
-        ax2.vlines(fnCh, 0.0, 1.0, colors="orange", ls=":", alpha=0.85, lw=1.3, label=f"FN ({fnCh.size})")
-    
-    # Annotate ∆ = pred - true (in channels) for each matched peak, 
-    # sorted left-to-right
-    pairs = sorted(
-        zip(match["matchedTrueIdx"], match["matchedPredIdx"], match["positionErrors"]),
-        key=lambda item: vis["channel"][item[0]]
+    width = plotParams.COL_WIDTH if singleCol else plotParams.FULL_WIDTH
+    height = (3.2 if singleCol else 4.4) if isSingle else (2.3 + 2.1 * nModels)
+    fig, axes = plt.subplots(
+        1 + nModels, 1,
+        figsize=(width, height),
+        sharex=True,
+        gridspec_kw={"height_ratios": [1.05] + [1.0] * nModels} if not singleCol else None
     )
-    print(f"\nSpectrum #{spectrumIndex} - Matched peaks ({len(pairs)}/{vis['channel'].size}), FP={fpCh.size}, FN={fnCh.size}:")
-    print(f"{'True ch':>9s} | {'Pred ch':>9s} | {'∆ (ch)':>8s} | {'|∆|/FWHM':>8s}")
-    print("-" * 44)
     
-    for idx, (tIdx, pIdx, err) in enumerate(pairs):
-        tCh = vis["channel"][tIdx]
-        pCh = predCh[pIdx]
-        fwhm = vis["fwhmChannels"][tIdx]
-        print(f"{tCh:9.2f} | {pCh:9.2f} | {err:+8.2f} | {abs(err) / fwhm:8.3f}")
-        
-        # Stagger label heights slightly so nearby peaks don't overlap
-        yPos = 1.03 + 0.07 * (idx % 2)
-        ax2.text(
-            tCh, yPos, f"{err:+.1f}",
-            ha="center", va="bottom", fontsize=7, color="darkgreen", rotation=45
+    # Top panel: shared spectrum + target true peaks
+    axTop = axes[0]
+    axTop.plot(counts, "k", lw=0.4 if singleCol else 0.7)
+    axTop.set_yscale("log")
+    axTop.set_ylabel("Counts")
+    axTop.grid(False)
+    
+    if not isSingle:
+        for ch in vis["channel"]:
+            axTop.axvline(ch, color="mediumseagreen", alpha=0.25, lw=0.9)
+        axTop.set_title(
+            f"Spectrum #{spectrumIndex} - {vis['channel'].size} target peaks "
+            f"(labels={LABELS}, significance > {SIGNIFICANCE})"
         )
     
-    mae = float(np.mean(np.abs(match["positionErrors"]))) if match["positionErrors"].size > 0 else np.nan
-    ax1.set_title(
-        f"Spectrum #{spectrumIndex} | TP={match['tp']}, FP={match['fp']}, FN={match['fn']} | "
-        f"MAE = {mae:.2f} ch"
-    )
-    ax2.set_ylim(-0.05, 1.24)
-    ax2.set_xlabel("Channel")
-    ax2.set_ylabel("P(peak)")
-    ax2.legend(loc="upper right", ncol=2, fontsize=8)
+    # Bottom panel(s): one per model / hyperparameter 
+    for ax, item in zip(axes[1:], modelPredictions):
+        label, predProbs, thr = item[:3]
+        if len(item) == 4 and item[3] is not None:
+            predCh = np.asarray(item[3], dtype=float)
+        else:
+            predCh, _ = extractPeaksFromProbabilities(predProbs, probThreshold=thr)
+        match = matchPeaks(predCh, vis["channel"], vis["fwhmChannels"])
+        
+        matchedPred = set(match["matchedPredIdx"].tolist())
+        matchedTrue = set(match["matchedTrueIdx"].tolist())
+        tpCh = vis["channel"][sorted(matchedTrue)]
+        fpCh = predCh[[j for j in range(predCh.size) if j not in matchedPred]]
+        fnCh = vis["channel"][[j for j in range(vis["channel"].size) if j not in matchedTrue]]
+        
+        # Single-model mode: color-coded TP / FN / FP guides up into top spectrum
+        if isSingle:
+            for ch in tpCh:
+                axTop.axvline(ch, color="mediumseagreen", alpha=0.3, lw=0.9)
+            for ch in fnCh:
+                axTop.axvline(ch, color="darkorange", ls=":", alpha=0.45, lw=1.0)
+            for ch in fpCh:
+                axTop.axvline(ch, color="crimson", ls="--", alpha=0.45, lw=1.0)
+        
+        ax.plot(predProbs, color="steelblue", lw=0.7 if singleCol else 1.1, label=label if isSingle else None, zorder=2)
+        ax.axhline(thr, color="0.5", ls=":", lw=0.8, label=f"Thr={thr:.2f}" if isSingle else None)
+        
+        if tpCh.size > 0:
+            ax.vlines(tpCh, 0.0, 1.0, colors="mediumseagreen", alpha=0.6, lw=0.6 if singleCol else 1.1,
+                      label=f"TP ({tpCh.size})", zorder=1)
+        if fnCh.size > 0:
+            ax.vlines(fnCh, 0.0, 1.0, colors="darkorange", ls="--", alpha=0.85, lw=0.9 if singleCol else 1.2,
+                      label=f"FN ({fnCh.size})", zorder=3)
+            ax.scatter(fnCh, np.full(fnCh.size, 1.02), marker="v", s=22,
+                       color="darkorange", edgecolor="none", zorder=5)
+        if fpCh.size > 0:
+            ax.vlines(fpCh, 0.0, 1.0, colors="crimson", ls="--", alpha=0.85, lw=0.9 if singleCol else 1.2,
+                      label=f"FP ({fpCh.size})", zorder=4)
+            ax.scatter(fpCh, np.full(fpCh.size, 1.02), marker="x", s=25, lw=1.2,
+                       color="crimson", zorder=6)
+        
+        # ∆ labels across 4 heights
+        pairs = sorted(
+            zip(match["matchedTrueIdx"], match["matchedPredIdx"], match["positionErrors"]),
+            key=lambda item: vis["channel"][item[0]]
+        )
+        if printTable:
+            print(f"\n[{label}] Spectrum #{spectrumIndex} - Matched ({len(pairs)}/{vis['channel'].size}), "
+                  f"FP={fpCh.size}, FN={fnCh.size}:")
+            print(f"{'True ch':>9s} | {'Pred ch':>9s} | {'∆ (ch)':>8s} | {'|∆|/FWHM':>8s}")
+            print("-" * 44)
+            for tIdx, pIdx, err in pairs:
+                tCh, pCh, fwhm = vis["channel"][tIdx], predCh[pIdx], vis["fwhmChannels"][tIdx]
+                print(f"{tCh:9.2f} | {pCh:9.2f} | {err:+8.2f} | {abs(err) / fwhm:8.3f}")
+        
+        if showDeltas:
+            yLevels = [1.04, 1.11, 1.18, 1.25]
+            minDx = 440.0
+            lastX = [-1e9] * len(yLevels)
+            for tIdx, _, err in pairs:
+                xCh = float(vis["channel"][tIdx])
+                chosen = next((k for k, lx in enumerate(lastX) if xCh - lx >= minDx), int(np.argmin(lastX)))
+                xText = max(xCh, lastX[chosen] + minDx)
+                lastX[chosen] = xText
+                ax.text(xText, yLevels[chosen], f"{err:+.1f}", ha="center", va="bottom",
+                        fontsize=6.5, color="darkgreen")
+        
+        mae = float(np.mean(np.abs(match["positionErrors"]))) if match["positionErrors"].size > 0 else np.nan
+        if isSingle:
+            axTop.text(
+                0.98, 0.92, f"Spectrum #{spectrumIndex}",
+                transform=axTop.transAxes, ha="right", va="top",
+                fontsize=7.5,
+                bbox=dict(boxstyle="round,pad=0.25", fc="white", ec="0.75", alpha=0.85)
+            )
+            ax.legend(
+                loc="lower center", bbox_to_anchor=(0.5, 1.01),
+                ncol=5, fontsize=6.5 if singleCol else 8,
+                columnspacing=0.7, handlelength=1.1, frameon=False
+            )
+        else:
+            ax.set_title(
+                f"{label} (thr={thr:.2f})  |  TP={match['tp']}, FP={match['fp']}, FN={match['fn']}  |  MAE = {mae:.2f} ch",
+                loc="left", fontsize=8
+            )
+            
+        ax.set_ylim(-0.04, 1.36 if showDeltas else 1.14)
+        ax.set_ylabel("P(peak)")
+        ax.grid(False)
+    axes[-1].set_xlabel("Channel")
     
-    plt.tight_layout()
+    if not isSingle:
+        legendHandles = [
+            Line2D([0], [0], color="steelblue", lw=1.2, label="P(peak)"),
+            Line2D([0], [0], color="0.5", ls=":", lw=0.9, label="Threshold"),
+            Line2D([0], [0], color="mediumseagreen", lw=1.2, label="TP"),
+            Line2D([0], [0], color="darkorange", ls="--", marker="v", ms=4, lw=1.2, label="FN"),
+            Line2D([0], [0], color="crimson", ls="--", marker="x", ms=5, lw=1.2, label="FP"),
+        ]
+        fig.legend(handles=legendHandles, loc="outside lower center",
+                ncol=5, frameon=False, fontsize=8)
+    
     if savePath is not None:
-        fig.savefig(savePath, dpi=200)
-        print(f"Saved plot -> {savePath}")
+        fig.savefig(savePath, bbox_inches="tight")
+        print(f"Saved comparison plot -> {savePath}")
     plt.show()
+
+
+def plotSpectrumPrediction(
+    counts, predProbs, valRawDataset, spectrumIndex=0, probThreshold=0.5,
+    modelLabel="RF prediction", savePath=None, **kwargs
+):
+    """Single-model wrapper around plotSpectrumComparison."""
+    return plotSpectrumComparison(
+        counts, [(modelLabel, predProbs, probThreshold)], valRawDataset,
+        spectrumIndex=spectrumIndex, savePath=savePath,
+        printTable=kwargs.pop("printTable", True), **kwargs
+    )
 
 
 def main():
