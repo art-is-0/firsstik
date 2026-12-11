@@ -25,7 +25,7 @@ if str(cf.ROOT / 'Code') not in sys.path:
 
 import plotParams
 COL = plotParams.COL_WIDTH
-RERUN = True               # load saved results when they exist
+RERUN = False               # load saved results when they exist
 
 
 # <div style="background-color:#F0DAE2; color:#823C55; border-radius:12px; padding:16px; width:90%;">
@@ -293,10 +293,10 @@ def computeCritSweep(PARAMS, CRITERION, ALPHA, K, filename):
 for i, alpha in enumerate(ALPHAS):
     for j, k in enumerate(Ks):
         filename = f'UNet/Crit_{CRITERION.__name__}_{alpha:.2f}_{k:.0f}.json'
-        filename2 = f'UNet/Crit_{CRITERION.__name__}_{alpha:.1f}_{k:.0f}.json'
+        # filename2 = f'UNet/Crit_{CRITERION.__name__}_{alpha:.1f}_{k:.0f}.json'
 
         (cf.METRICS_PATH / filename).parent.mkdir(exist_ok=True)
-        if not Path.is_file(cf.METRICS_PATH / filename)or not Path.is_file(cf.METRICS_PATH / filename2) or RERUN:
+        if not Path.is_file(cf.METRICS_PATH / filename) or RERUN:
             print(f'Computing: {filename}')
             computeCritSweep(PARAMS, CRITERION, alpha, k, filename)
 
@@ -318,7 +318,7 @@ PARAMS['criterion'] = CRITERION(ALPHAS[a], F_kwargs={'beta': Ks[b]})
 
 fig, ax = plt.subplots(figsize=(COL, COL))
 sns.heatmap(bestCritMetrics, ax=ax, cmap='magma_r', annot=True, fmt='.3f', cbar=False,
-            yticklabels=[f'{a:.1f}' for a in ALPHAS], xticklabels=[f'{b:.1f}' for b in Ks])
+            yticklabels=[f'{a:.2f}' for a in ALPHAS], xticklabels=[f'{b:.1f}' for b in Ks])
 ax.add_patch(plt.Rectangle((b, a), 1, 1, fill=False, ec="yellow", lw=1.5))
 cbar = fig.colorbar(ax.collections[0], ax=ax, label='Peak AP')
 cbar.set_ticks([])
