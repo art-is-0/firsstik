@@ -110,7 +110,7 @@ in `data/measured/`. `extract_backgrounds.py` expects the calibrated histogram `
 | `compare_simulation.py` | Simulates a spectrum with known peak energies for a measured target (28Si, 27Al, 106Pd), with areas and background level fitted to the measurement, and plots both for a visual check. |
 | `spectrum_generator.ipynb` | Development notebook: physics checks, how to make and read datasets, explanation of the labels, comparison figures. |
 | `requirements.txt` | Python dependencies. |
-| `UsesOfGenerativeAI.md` | Declaration of generative-AI use per file (course requirement). |
+| `../UsesOfGenerativeAIHannah.md` | Declaration of generative-AI use per file (course requirement); moved to `Code/`. |
 | `CLAUDE.md`, `Handoff …md` | Design notes and background for the project. |
 
 ### Data and output folders

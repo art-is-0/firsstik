@@ -1,5 +1,10 @@
 # Gamma-ray energies (keV). Check them against ENSDF and against the measured spectra before
 # drawing conclusions; add or remove peaks with --peaks.
+ANIHILATION_PEAK_ENERGY_KEV = [
+    511
+] 
+
+
 SI28_PEAK_ENERGIES_KEV = [
     1779.0,   # 2+ 1779 -> 0+ ground state
     2838.3,   # 4+ 4618 -> 2+ 1779

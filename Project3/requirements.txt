@@ -13,5 +13,9 @@ ipykernel>=7.4.0
 # pytorch
 torch
 
+mlflow >= 3.18.1
+optuna >= 5.1.0
+
+
 # Not needed: ROOT/PyROOT. It is only used by the optional
 # `extract_backgrounds.py --compare-root` check against TSpectrum::Background.
