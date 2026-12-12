@@ -8,7 +8,7 @@ for F0.5, saves `Results/logististicRegression/lr_validation_probs.npy` (and
 Usage
 -----
     python logisticRegression.py --split validation
-    python logisticRegression.py --split test --threshold 0.55
+    python logisticRegression.py --split test --threshold 0.22
 
 LLM-assisted
 ------------
