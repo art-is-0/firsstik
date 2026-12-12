@@ -43,7 +43,7 @@ from scipy.ndimage import gaussian_filter1d
 
 from typing import Optional, Tuple, List
 
-def gaus( x: npt.ArrayLike, k, mu, sigma) -> np.ndarray:
+def gaus( x, k, mu, sigma) -> np.ndarray:
     x_array: np.ndarray = np.asarray(x, dtype=np.float64)
 
     return k * np.exp( -0.5 * np.power( (x_array - mu) / sigma, 2) )
@@ -260,7 +260,8 @@ def fitResultsToDataFrame(results, keVReferences, binWidth):
 
 
 def plotFitResults(results, keVReferences, fitRanges, binCentres, counts, background, targetName=None,
-                   showReference=True, logScale=True, numberOfColumns=4, title="", outputPath=None):
+                   showReference=True, logScale=True, numberOfColumns=4, title="", outputPath=None,
+                   selectedFits=None, showUnselected=True):
     """One large figure with a panel per detector: spectrum, SNIP background and every fit.
 
     Per fitted peak (one colour per peak, the same in all panels):
@@ -277,6 +278,11 @@ def plotFitResults(results, keVReferences, fitRanges, binCentres, counts, backgr
     results, keVReferences, fitRanges, binCentres, counts, background: as used for fitGaussians
     outputPath: where to save (.png or .pdf); default figures/fit_inspection.png next to this file;
         pass False to not save
+    selectedFits: optional DataFrame from fitResultsToDataFrame, e.g. filtered on reducedChi2.
+        Only the fits whose (detector, peakIndex) is in it are drawn with colour and label.
+        None (default) draws every fit.
+    showUnselected: with selectedFits, draw the other fits as thin light-grey curves without a
+        label (True) or leave them out (False). Reference lines are drawn either way.
     returns: the matplotlib Figure
 
     LLM-assisted
@@ -296,6 +302,12 @@ def plotFitResults(results, keVReferences, fitRanges, binCentres, counts, backgr
     keVMargin = 0.05 * (keVHigh - keVLow)
     shown = (binCentres >= keVLow - keVMargin) & (binCentres <= keVHigh + keVMargin)
     peakColours = plt.cm.tab10(np.arange(len(keVReferences)) % 10)
+
+    # (detector, peakIndex) pairs to draw in full; None means all of them
+    if selectedFits is None:
+        selectedPairs = None
+    else:
+        selectedPairs = set(zip(selectedFits["detector"].astype(int), selectedFits["peakIndex"].astype(int)))
 
     for detector, axes in enumerate(axesGrid.flat):
         if detector >= numberOfDetectors:
@@ -323,6 +335,11 @@ def plotFitResults(results, keVReferences, fitRanges, binCentres, counts, backgr
 
             # The same window as in fitGaussians, so x matches the stored fitCurve
             inWindow = (binCentres > low) & (binCentres < high)
+
+            if selectedPairs is not None and (detector, peakIndex) not in selectedPairs:
+                if showUnselected:
+                    axes.plot(binCentres[inWindow], fit["fitCurve"], color="0.75", lw=0.8)
+                continue
 
             if fit.get("failedFit", False):
                 # Failed fit: the stored curve (from the initial guess) as red crosses, no mean or chi2
@@ -372,10 +389,17 @@ def plotFitResults(results, keVReferences, fitRanges, binCentres, counts, backgr
         print(f"Saved {outputPath}")
     return figure
 
-def makeFitRanges(keVEnergies):
+def makeFitRanges(keVEnergies,fwhmFactor=2):
+    """
+    keVEnergies: energy values to make fits for
+    fwhmFactor: int or array containing fwhm factors to use 
+    """
     detector = LaBr3Detector()
     keVEnergies = np.array(keVEnergies).flatten()
-    keVRangesLower = keVEnergies- 2*detector.fwhm(keVEnergies)
-    keVRangesUpper = keVEnergies+ 2*detector.fwhm(keVEnergies)
+    keVRangesLower = keVEnergies- fwhmFactor*detector.fwhm(keVEnergies)
+    keVRangesUpper = keVEnergies+ fwhmFactor*detector.fwhm(keVEnergies)
     keVRanges = np.column_stack((keVRangesLower, keVRangesUpper))
     return keVRanges
+
+
+

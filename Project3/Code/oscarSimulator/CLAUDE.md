@@ -107,7 +107,7 @@ Simulate in keV, then convert to channels, then sample:
 - Variable names carry units as camelCase prefixes or suffixes (`keVEnergies`, `cmRadius`, `g_cm3Density`, `*_cm2_g`). The user deliberately renamed the handoff's snake_case names to this style, so keep it. The unit in a name must match the quantity: linear attenuation is 1/cm, mass attenuation is cm²/g. Energies are in keV throughout.
 - Terminology: say **peak**, not "line", for gamma energies in names, docstrings and text (e.g. `keVPeakEnergy`). Where it could be ambiguous, say "full-energy peak" versus "single-/double-escape peak".
 - Physics assumptions are documented in docstrings (`Assumptions:` / `Limitations:`) with literature references (Knoll, Leo). Add references when introducing new formulas.
-- **Generative-AI disclosure is a course requirement.** The authoritative rules are in `../../LLM_Usage_Declaration_Guidelines.md` (Project3 root); read it when unsure. Code levels are 0–4: None, Debugging, Snippet, Skeleton, Substantial. Update the in-code tag and `UsesOfGenerativeAI.md` every time you contribute code:
+- **Generative-AI disclosure is a course requirement.** The authoritative rules are in `../../LLM_Usage_Declaration_Guidelines.md` (Project3 root); read it when unsure. Code levels are 0–4: None, Debugging, Snippet, Skeleton, Substantial. Update the in-code tag and `Code/UsesOfGenerativeAIHannah.md` every time you contribute code:
   - **Level 2+ function or class:** add an `LLM-assisted` docstring section stating the tool, the level, the role (what the LLM did) and the modifications/verification (what the user changed or checked):
     ```
     LLM-assisted
@@ -121,7 +121,7 @@ Simulate in keV, then convert to channels, then sample:
   - **Level 1 (an LLM found a bug and the user fixed it):** add a code comment at the fix.
   - **Blocks shorter than a function:** add an inline comment, e.g. `# LLM (Claude): suggested ...; verified by ...`.
   - **Notebooks:** add a Markdown cell directly above each assisted code cell: `> **LLM note:** ... (Level N) ...`.
-  - **File/notebook table:** each file or notebook gets a row in `UsesOfGenerativeAI.md` with its level and a description.
+  - **File/notebook table:** each file or notebook gets a row in `Code/UsesOfGenerativeAIHannah.md` with its level and a description.
   - **Not declared:** explaining concepts that the user then writes up in their own words, a literature search where every citation was verified, and brainstorming.
   - **Report:** it needs an appendix titled **"Appendix: Use of AI/LLM Tools"** containing:
     - A.1: the tools used, with versions and dates.
