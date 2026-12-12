@@ -1,33 +1,37 @@
 from pathlib import Path
-import torch.nn as nn
 import sys
-import torch
 import numpy as np
+import torch
+import torch.nn as nn
 import utils as u
 
-SEED = 2026
-LABELS = (0, 1, 2)
-SIGNIFICANCE = 7
+
+UNET_DIR = Path(__file__).resolve().parent
+CODE_DIR = UNET_DIR.parent
+if str(CODE_DIR) not in sys.path:
+    sys.path.insert(0, str(CODE_DIR))
+    
+import config as scf
+
+
+SEED = scf.SEED
+LABELS = scf.LABELS
+SIGNIFICANCE = scf.SIGNIFICANCE
 BETA = 0.4
 ALPHA = 0.08
 K = 55
+FBETA = scf.FBETA
+METRIC = 'peak_AP'
 
-ROOT = Path(__file__).resolve().parent.parent.parent   # Repo root
-FIGURES_PATH = ROOT / "Figures"
-RESULTS_PATH = ROOT / "Results"
-WEIGHTS_PATH = RESULTS_PATH / 'Weights'
-METRICS_PATH = RESULTS_PATH / 'Metrics'
+PROJECT_DIR = scf.PROJECT_DIR
+FIGURES_DIR = scf.FIGURES_DIR
+RESULTS_DIR = scf.RESULTS_DIR
+WEIGHTS_DIR = scf.WEIGHTS_DIR
+METRICS_DIR = scf.METRICS_DIR
 
-FIGURES_PATH.mkdir(exist_ok=True)
-RESULTS_PATH.mkdir(exist_ok=True)
-WEIGHTS_PATH.mkdir(exist_ok=True)
-METRICS_PATH.mkdir(exist_ok=True)
-
-
-if str(ROOT / 'Code') not in sys.path:
-    sys.path.insert(0, str(ROOT / 'Code'))
+if str(scf.CODE_DIR) not in sys.path:
+    sys.path.append(str(scf.CODE_DIR))
 import Cost
-
 
 torch.manual_seed(SEED)
 np.random.seed(SEED)
@@ -51,5 +55,5 @@ PARAMS = {
 
 HYPERPARAMETERS = u.createHyperparameters(PARAMS)
 METRICSFILENAME = None
-METRICSAVE = True
-WEIGHTSSAVE = True
+METRICSAVE = False
+WEIGHTSSAVE = False

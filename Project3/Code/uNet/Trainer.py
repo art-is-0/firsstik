@@ -16,20 +16,12 @@ import uNetConfig as cf
 import utils as u
 from UNet import UNet
 
-ROOT_DIR = cf.ROOT
-CODE_DIR = ROOT_DIR / 'Code'
-RF_DIR = CODE_DIR / 'randomForest'
-uNET_DIR = CODE_DIR / 'uNet'
-
-if str(uNET_DIR) not in sys.path:
-    sys.path.insert(0, str(uNET_DIR))
-    
-for p in (str(CODE_DIR), str(RF_DIR)):
-    if p not in sys.path:
-        sys.path.append(p)
+# for p in (str(cf.UNET_DIR), str(cf.GEN_DIR), str(cf.CODE_DIR)):
+#     if p not in sys.path:
+#         sys.path.insert(0, p)
 
 import Cost  
-from data.datasets import loadSimulatedSplit, getVisiblePeaks
+from data.datasets import loadSimulatedSplit
 from models.evaluation import evaluatePeakFinder
 from models.peakFinder import ExternalProbaPeakFinder
 
@@ -40,7 +32,7 @@ from torch.amp import GradScaler, autocast
 
 
 device = 'cuda' if torch.cuda.is_available() else 'cpu'
-FBeta_metric = Cost.FBetaLoss(beta=cf.BETA).to(device)
+FBeta_metric = Cost.FBetaLoss(beta=cf.FBETA).to(device)
 
 class Meter:
     """Base metric creation class"""
@@ -131,7 +123,7 @@ class Trainer:
                  numEpochs: int,
                  startEpoch: int = 0,
                  saveHyperparams: dict | None = None,
-                 trackingMetric = 'mean_F0.5_loss',
+                 trackingMetric = 'peak_AP',
                  metricMinMax = 'max',
                  warmupEpochs = 3
                  ):
@@ -149,8 +141,8 @@ class Trainer:
         self.metrics = {phase: [] for phase in self.phases}
 
         folder = f"{type(net).__name__}_{datetime.now().strftime("%Y%m%d_%H%M%S")}"
-        self.weightsFolder = cf.WEIGHTS_PATH / folder
-        self.metricFile = cf.METRICS_PATH / (folder + '.json') 
+        self.weightsFolder = cf.WEIGHTS_DIR / folder
+        self.metricFile = cf.METRICS_DIR / (folder + '.json') 
 
         self.saveHyperparams = saveHyperparams
         self.trackingMetric = trackingMetric
@@ -206,7 +198,7 @@ class Trainer:
 
         weightsFolder = self.weightsFolder
         if final:  
-            weightsFolder = cf.WEIGHTS_PATH / f"{type(self.net).__name__}_{datetime.now().strftime("%Y%m%d_%H%M%S")}"
+            weightsFolder = cf.WEIGHTS_DIR / f"{type(self.net).__name__}_{datetime.now().strftime("%Y%m%d_%H%M%S")}"
 
         weightsFolder.mkdir(exist_ok=True)
         # Saves
@@ -370,7 +362,7 @@ class Trainer:
         try:
             path = self.metricFile
             if filename is not None:
-                path = cf.METRICS_PATH / filename
+                path = cf.METRICS_DIR / filename
             with open(path, "w") as outfile:
                 json.dump(self.metrics, outfile)
 
@@ -449,16 +441,12 @@ def main():
 
     trainLoader, valLoader, _= load_dataset(cf.LABELS, cf.SIGNIFICANCE, True)
 
-    model = createUNet(cf.PARAMS)
+    model = createUNet(cf.PARAMS).to(device)
     
-    trainer = createTrainer(model, MeterUNet, cf.PARAMS, trainLoader,
-                            valLoader, cf.BETA, cf.ALPHA)
+    trainer = createTrainer(model, cf.PARAMS, MeterUNet, trainLoader,
+                            valLoader, cf.METRIC)
     
-    loadPath = None
-    if loadPath is not None:
-        trainer.loadPretrainModel(loadPath)
-
-    trainer.run(metricSave=cf.METRICSAVE, metricFilename=cf.METRICSFILENAME, weightSave=cf.WEIGHTS_PATH)
+    trainer.run(metricSave=cf.METRICSAVE, metricFilename=cf.METRICSFILENAME, weightSave=cf.WEIGHTS_DIR)
 
 
 if __name__ == '__main__':

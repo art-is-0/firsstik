@@ -1,139 +1,108 @@
 """
-Tune probThreshold and inspect the runed Random Forest vs. find_peaks on
-validation.npz.
+1D U-Net wrapper around evaluateModel.py for validation, held-out test.npz,
+and real measured OSCAR spectra.
+
+Usage
+-----
+    python evaluateFinalUNet.py --split validation
+    python evaluateFinalUNet.py --split test --threshold 0.50
+    python evaluateFinalUNet.py --real-file path/to/measured.npz --threshold 0.50
 """
 
-from pathlib import Path
-import joblib
-import matplotlib.pyplot as plt
-import numpy as np
+import argparse
 import sys
+from pathlib import Path
+
+import numpy as np
 import torch
 import torch.nn as nn
 
 import uNetConfig as cf
 import utils as u
 import Trainer as t
-import Cost as c
+from config import FIGURES_DIR, RESULTS_DIR, WEIGHTS_DIR
+from evaluateModel import evaluateSavedProbs, plotRealMeasuredComparison
 from spectrum_loader import load_dataset
 
-ROOT_DIR = cf.ROOT
-CODE_DIR = ROOT_DIR / 'Code'
-RF_DIR = CODE_DIR / 'randomForest'
-uNET_DIR = CODE_DIR / 'uNet'
-
-if str(uNET_DIR) not in sys.path:
-    sys.path.insert(0, str(uNET_DIR))
-    
-for p in (str(CODE_DIR), str(RF_DIR)):
-    if p not in sys.path:
-        sys.path.append(p)
-
-from data.datasets import loadSimulatedSplit
-from data.features import extractChannelFeatures
-from models.evaluation import evaluatePeakFinder, saveEvaluationSummary
-from models.peakFinder import ExternalProbaPeakFinder, ScipyFindPeaksBaseline
-from randomForestSearch import LABELS, SIGNIFICANCE, plotSpectrumPrediction
-
-# 1. Point to saved full-data RF folder (automatically picks the newest
-# RandomForest_* run)
-weightsRoot = cf.ROOT / "Results" / "Weights"
-uNetRunDir = sorted(weightsRoot.glob("UNet*"))[-1]
-print(f"Loading model from: {uNetRunDir}")
-
-# Loading model
-device = 'cuda' if torch.cuda.is_available() else 'cpu'
-_, valLoader, _= load_dataset(cf.LABELS, cf.SIGNIFICANCE, True)
-
-PARAMS = u.loadParams(uNetRunDir)
-model = t.createUNet(PARAMS).to(device)
-trainer = t.createTrainer(model, PARAMS)
-trainer.loadPretrainModel(uNetRunDir)
-valProbs = trainer.probabilities(valLoader)
+UNET_RESULTS_DIR = RESULTS_DIR / "uNet"
+UNET_FIGURES_DIR = FIGURES_DIR / "uNet"
+UNET_RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+UNET_FIGURES_DIR.mkdir(parents=True, exist_ok=True)
 
 
-filename = cf.RESULTS_PATH / 'uNet' /'unet_validation_probs.npy'
-filename.parent.mkdir(exist_ok=True)
-np.save(filename, valProbs)
+def loadFinalUNet(runDir=None, device=None):
+    device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+    uNetRunDir = Path(runDir) if runDir is not None else sorted(WEIGHTS_DIR.glob("UNet*"))[-1]
+    print(f"Loading 1D U-Net from: {uNetRunDir} (device={device})")
 
-valData = loadSimulatedSplit("validation", maxSpectra=valProbs.shape[0])
+    params = u.loadParams(uNetRunDir)
+    model = t.createUNet(params).to(device)
+    checkpoint = torch.load(uNetRunDir / "trained_weights.pth", map_location=device)
+    model.load_state_dict(checkpoint["net_state_dict"])
+    model.eval()
+    return model, device
 
-# 2. Sweep probthreshold on validation
-thresholds = np.linspace(0.30, 0.85, 12)
-valP, valR, valF1, valF05 = [], [], [], []
 
-print(f"\n{'Thr':>5s} | {'Precision':>11s} | {'Recall':>11s} | {'F0.5':>11s} | {'F1':>11s} | {'Cal≥3':>7s}")
-print("-" * 70)
-for thr in thresholds:
-    adapter = ExternalProbaPeakFinder(valProbs, name="UNet-val", probThreshold=float(thr))
-    res = evaluatePeakFinder(
-        adapter, valData,
-        minSignificance=float(SIGNIFICANCE),
-        allowedPeakTypes=LABELS,
-        computeChannelCurves=False
-    )
-    valP.append(res["meanPrecision"]); valR.append(res["meanRecall"])
-    valF1.append(res["meanF1"]); valF05.append(res["meanFBeta"])
-    print(
-        f"{thr:5.2f} | {res['meanPrecision']:.3f}±{res['sePrecision']:.3f} | "
-        f"{res['meanRecall']:.3f}±{res['seRecall']:.3f} | "
-        f"{res['meanFBeta']:.3f}±{res['seFBeta']:.3f} | "
-        f"{res['meanF1']:.3f}±{res['seF1']:.3f} | {100 * res['calReadyRate']:6.1f}%"
-    )
+def predictLoaderProbs(model, loader, device, cachePath=None):
+    if cachePath is not None and Path(cachePath).exists():
+        print(f"Loading cached predictions from: {cachePath}")
+        return np.load(cachePath)
 
-bestThr = float(thresholds[int(np.argmax(valF05))])
-print(f"\nSelected validation threshold (max F0.5): probThreshold = {bestThr:.2f}")
+    probsList = []
+    sigmoid = nn.Sigmoid()
+    with torch.no_grad():
+        for batch in loader:
+            inputs = batch[0].to(device)
+            probsList.append(sigmoid(model(inputs)).cpu())
+    probs = torch.cat(probsList, dim=0).squeeze(1).numpy().astype(np.float32)
 
-# Plot threshold trade-off curve
-fig, ax = plt.subplots(figsize=(6, 4))
-ax.plot(thresholds, valP, marker="o", label="Precision")
-ax.plot(thresholds, valR, marker="s", label="Recall")
-ax.plot(thresholds, valF05, marker="^", lw=1.8, label=r"$F_{0.5}$")
-ax.plot(thresholds, valF1, ls="--", label=r"$F_1$")
-ax.axvline(bestThr, color="0.4", ls=":", label=f"Best thr = {bestThr:.2f}")
-ax.set_xlabel("Probability threshold")
-ax.set_ylabel("Validation peak score")
-ax.set_title("Validation threshold tuning (UNet)")
-ax.legend()
-fig.savefig(cf.FIGURES_PATH / "UNet-threshold_tuning.pdf")
-plt.show()
+    if cachePath is not None:
+        np.save(cachePath, probs)
+        print(f"Cached predictions -> {cachePath}")
+    return probs
 
-# 3. Compare tuned RF vs. find_peaks on validation
-rfVal = ExternalProbaPeakFinder(
-    valProbs, name="UNet", probThreshold=bestThr
-)
-findPeaksBase = ScipyFindPeaksBaseline(prominenceSigma=3.5, heightSigma=3.0)
 
-valResults = {}
-print(f"\n{'Model':<18s} | {'Peak P':>11s} | {'Peak R':>11s} | {'F0.5':>11s} | {'F1':>11s} | "
-      f"{'P@3':>6s} | {'Cal≥3':>7s} | {'AP':>6s} | {'MAE':>5s}")
-print("-" * 110)
+def main():
+    parser = argparse.ArgumentParser(description="Evaluate final 1D U-Net on validation, test, or real spectra.")
+    parser.add_argument("--split", choices=["validation", "test"], default="validation")
+    parser.add_argument("--threshold", type=float, default=None, help="Frozen validation probThreshold (required for test).")
+    parser.add_argument("--run-dir", type=str, default=None, help="Optional explicit Results/Weights/UNet_* folder.")
+    parser.add_argument("--real-file", type=str, default=None, help="Optional .npy/.npz measured spectrum file.")
+    args = parser.parse_args()
 
-for model in [findPeaksBase, rfVal]:
-    res = evaluatePeakFinder(
-        model, valData,
-        minSignificance=float(cf.SIGNIFICANCE),
-        allowedPeakTypes=cf.LABELS,
-        computeChannelCurves=True
-    )
-    valResults[model.name] = res
-    print(
-        f"{res['name']:<18s} | "
-        f"{res['meanPrecision']:.3f}±{res['sePrecision']:.3f} | "
-        f"{res['meanRecall']:.3f}±{res['seRecall']:.3f} | "
-        f"{res['meanFBeta']:.3f}±{res['seFBeta']:.3f} | "
-        f"{res['meanF1']:.3f}±{res['seF1']:.3f} | "
-        f"{res['precisionAt3']:6.3f} | "
-        f"{100 * res['calReadyRate']:6.1f}% | "
-        f"{res['peakAp']:6.3f} | "
-        f"{res['maeChannels']:5.2f}"
-    )
+    model, device = loadFinalUNet(args.run_dir)
 
-saveEvaluationSummary(valResults, cf.METRICS_PATH / "val_unet_summary.json")
+    if args.real_file is not None:
+        if args.threshold is None:
+            args.threshold = 0.50
+        p = Path(args.real_file)
+        raw = np.load(p)
+        counts = np.atleast_2d(raw["counts"] if isinstance(raw, np.lib.npyio.NpzFile) else raw).astype(np.float32)
+        with torch.no_grad():
+            x = torch.from_numpy(counts).unsqueeze(1).to(device)
+            probs = torch.sigmoid(model(x)).squeeze(1).cpu().numpy()
+        for i in range(counts.shape[0]):
+            plotRealMeasuredComparison(
+                counts[i], [("1D U-Net", probs[i], args.threshold)],
+                spectrumName=f"Measured ({p.stem} #{i})",
+                savePath=UNET_FIGURES_DIR / f"UNet-real_{p.stem}_{i}.pdf",
+            )
+    else:
+        _, valLoader, testLoader = load_dataset(cf.LABELS, cf.SIGNIFICANCE, True)
+        loader = valLoader if args.split == "validation" else testLoader
+        probs = predictLoaderProbs(
+            model, loader, device,
+            cachePath=UNET_RESULTS_DIR / f"unet_{args.split}_probs.npy",
+        )
+        evaluateSavedProbs(
+            probs,
+            modelName="1D U-Net",
+            split=args.split,
+            probThreshold=args.threshold,
+            complexity="1D Multi-Kernel U-Net",
+            savePrefix="unet",
+        )
 
-# 4. Annotated ∆ch plot on validation spectrum #0 at the tuned threshold
-plotSpectrumPrediction(
-    valData["counts"][0], valProbs[0], valData,
-    spectrumIndex=0, probThreshold=bestThr,
-    savePath=cf.FIGURES_PATH / "UNet-tuned_val_example0.png"
-)
+
+if __name__ == "__main__":
+    main()

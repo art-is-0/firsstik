@@ -17,8 +17,7 @@ FBETA = 0.5     # Precision weighted 2x over recall
 BETA = FBETA
 
 # Anchored paths
-GEN_DIR = Path(__file__).resolve().parent   # Project3/Code/generalized
-CODE_DIR = GEN_DIR.parent                   # Project3/Code
+CODE_DIR = Path(__file__).resolve().parent   # Project3/Code
 PROJECT_DIR = CODE_DIR.parent               # Project3
 SIMULATOR_DIR = CODE_DIR / "oscarSimulator"
 DATASETS_DIR = SIMULATOR_DIR / "data" / "datasets" / f"seed{SEED}"
@@ -32,6 +31,6 @@ FIGURES_DIR = PROJECT_DIR / "Figures"
 for d in (RESULTS_DIR, WEIGHTS_DIR, METRICS_DIR, FIGURES_DIR):
     d.mkdir(parents=True, exist_ok=True)
 
-for p in (str(GEN_DIR), str(CODE_DIR), str(SIMULATOR_DIR)):
+for p in (str(CODE_DIR), str(SIMULATOR_DIR)):
     if p not in sys.path:
         sys.path.append(p)

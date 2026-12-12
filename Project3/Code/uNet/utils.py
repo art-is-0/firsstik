@@ -22,7 +22,7 @@ def createHyperparameters(PARAMS: dict):
     if PARAMS.get('k', None) is not None:
         HYPERPARAMETERS['k'] = PARAMS['k']
     
-    PARAMS["criterion"] =  type(PARAMS['criterion']).__name__
+    HYPERPARAMETERS["criterion"] = type(PARAMS['criterion']).__name__
     
     return HYPERPARAMETERS
 

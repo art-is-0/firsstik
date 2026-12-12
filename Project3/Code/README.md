@@ -7,8 +7,6 @@ The legendary ponies: Artis Birze, Hannah Westgaard & Maia Hermione Oppedal Star
 
 Shared training, evaluation, and plotting code for automated gamma-ray peak finding in OSCAR LaBr₃(Ce) spectra. All four models — `scipy.signal.find_peaks` (classical baseline), Logistic Regression, Random Forest, and 1D U-Net — are trained and compared on the same simulated datasets (`seed2026`), target rules (`LABELS = (0, 1, 2)`, `SIGNIFICANCE > 7`), and peak-level metrics.
 
-*(During integration, these shared files live in `Code/generalized/` before being promoted directly into `Code/`.)*
-
 ---
 
 ### Structure
