@@ -41,26 +41,21 @@ weightsRoot = cf.ROOT / "Results" / "Weights"
 uNetRunDir = sorted(weightsRoot.glob("UNet*"))[-1]
 print(f"Loading model from: {uNetRunDir}")
 
-
+# Loading model
 device = 'cuda' if torch.cuda.is_available() else 'cpu'
-trainLoader, valLoader, _= load_dataset(cf.LABELS, cf.SIGNIFICANCE, True)
+_, valLoader, _= load_dataset(cf.LABELS, cf.SIGNIFICANCE, True)
+
 PARAMS = u.loadParams(uNetRunDir)
 model = t.createUNet(PARAMS).to(device)
-checkpoint = torch.load(uNetRunDir / 'trained_weights.pth')
-model.load_state_dict(checkpoint['net_state_dict'])
+trainer = t.createTrainer(model, PARAMS)
+trainer.loadPretrainModel(uNetRunDir)
+valProbs = trainer.probabilities(valLoader)
 
-valProbs = []
-model.eval()
-for batch in valLoader:
-    inputs, targets = batch[0], batch[1]
-    with torch.no_grad():
-        inputs = inputs.to(device)
-        outputs = model(inputs)
-        print(outputs.shape)
-    valProbs.append(nn.Sigmoid()(outputs))
-    
 
-valProbs = torch.cat(valProbs, 0).squeeze().cpu().numpy()
+filename = cf.RESULTS_PATH / 'uNet' /'unet_validation_probs.npy'
+filename.parent.mkdir(exist_ok=True)
+np.save(filename, valProbs)
+
 valData = loadSimulatedSplit("validation", maxSpectra=valProbs.shape[0])
 
 # 2. Sweep probthreshold on validation

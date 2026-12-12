@@ -8,9 +8,9 @@ import utils as u
 SEED = 2026
 LABELS = (0, 1, 2)
 SIGNIFICANCE = 7
-BETA = 0.7
-ALPHA = 0.6
-K = 10
+BETA = 0.4
+ALPHA = 0.08
+K = 55
 
 ROOT = Path(__file__).resolve().parent.parent.parent   # Repo root
 FIGURES_PATH = ROOT / "Figures"
@@ -38,13 +38,18 @@ PARAMS = {
     'outChannels' : 1,
     'pooling' : nn.AvgPool1d,
     'features' : (64, 128, 256, 512),
-    'aenc' : nn.ReLU,
-    'adec' : nn.ReLU,
-    'criterion' : Cost.BCE_FBetaLoss(0.5 ,F_kwargs={'beta': 0.5}),#Cost.TopKFBetaLoss(ALPHA, {'k': K}, {'beta': BETA}),
-    'lr' : 3e-4,
-    'mkKernals': (3, 5, 7, 9),
-    'maxEpochs' : 20
+    'aenc' : nn.Mish,
+    'adec' : nn.GELU,
+    'criterion' : Cost.TopKFBetaLoss(ALPHA, ce_kwargs={'k': K}, F_kwargs={'beta': BETA}),
+    'lr' : 1.1e-3,
+    'mkKernals': (3, 9, 21),
+    'maxEpochs' : 40,
+    'beta' : BETA,
+    'alpha' : ALPHA,
+    'k' : K
 }
 
-HYPERPARAMETERS = u.createHyperparameters(PARAMS, BETA, ALPHA)
+HYPERPARAMETERS = u.createHyperparameters(PARAMS)
 METRICSFILENAME = None
+METRICSAVE = True
+WEIGHTSSAVE = True

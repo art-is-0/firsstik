@@ -28,7 +28,7 @@
     "maeChannels": 2.9927613200294076,
     "seMaeChannels": 0.06162524599971376,
     "fitTimeSeconds": 0.0,
-    "inferMsPerSpectrum": 2.0010544099786784,
+    "inferMsPerSpectrum": 1.9716386199870612,
     "complexity": "4 hand-tuned parameters (non-learned)",
     "peakAp": 0.5853250978104712,
     "channelConfusionMatrix": [
@@ -73,7 +73,7 @@
     "maeChannels": 2.968379177842355,
     "seMaeChannels": 0.07433151973412094,
     "fitTimeSeconds": NaN,
-    "inferMsPerSpectrum": 0.7206170420104172,
+    "inferMsPerSpectrum": 0.7447396359930281,
     "complexity": "37 linear weights (L2)",
     "peakAp": 0.4551880767454689,
     "channelConfusionMatrix": [
@@ -118,7 +118,7 @@
     "maeChannels": 2.3493082238572205,
     "seMaeChannels": 0.058936264793857496,
     "fitTimeSeconds": NaN,
-    "inferMsPerSpectrum": 0.7212973679997958,
+    "inferMsPerSpectrum": 0.732018708018586,
     "complexity": "150 trees (d=None, mf=0.6, leaf=5)",
     "peakAp": 0.7419207642616764,
     "channelConfusionMatrix": [
@@ -133,5 +133,50 @@
     ],
     "channelRocAuc": 0.9927782521002819,
     "channelPrAuc": 0.8434390798555231
+  },
+  "1D U-Net": {
+    "name": "1D U-Net",
+    "tp": 6659,
+    "fp": 1116,
+    "fn": 1487,
+    "microPrecision": 0.8564630225080386,
+    "microRecall": 0.8174564203289958,
+    "microF1": 0.8365052446454369,
+    "microFBeta": 0.8483667125312133,
+    "beta": 0.5,
+    "meanPrecision": 0.8311684142916582,
+    "sePrecision": 0.006033557002310442,
+    "meanRecall": 0.8564503075066022,
+    "seRecall": 0.005359094641618644,
+    "meanF1": 0.8322437850431719,
+    "seF1": 0.004456316392854601,
+    "meanFBeta": 0.829544965626561,
+    "seFBeta": 0.005260717329803004,
+    "precisionAt3": 0.9696016771488469,
+    "sePrecisionAt3": 0.004759122883574891,
+    "precisionAt5": 0.9584821428571428,
+    "sePrecisionAt5": 0.004551079817637343,
+    "calReadyRate": 0.9937106918238994,
+    "seCalReadyRate": 0.0036196970982898917,
+    "cleanCalReadyRate": 0.1069182389937107,
+    "seCleanCalReadyRate": 0.014148562547027815,
+    "maeChannels": 2.279713138765437,
+    "seMaeChannels": 0.051652432108381156,
+    "fitTimeSeconds": NaN,
+    "inferMsPerSpectrum": 0.665889074007282,
+    "complexity": "1D U-Net",
+    "peakAp": 0.7837112225742069,
+    "channelConfusionMatrix": [
+      [
+        3191622,
+        5740
+      ],
+      [
+        4500,
+        47204
+      ]
+    ],
+    "channelRocAuc": 0.9977430120541089,
+    "channelPrAuc": 0.9538165888789369
   }
 }

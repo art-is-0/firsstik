@@ -2,7 +2,8 @@ import ast
 from pathlib import Path
 import torch.nn as nn
 
-def createHyperparameters(PARAMS, BETA, ALPHA):
+def createHyperparameters(PARAMS: dict):
+    """Create hyperparameters for saving"""
     HYPERPARAMETERS = {
             "lr" : PARAMS['lr'],
             "aenc": PARAMS['aenc'].__name__,
@@ -13,10 +14,16 @@ def createHyperparameters(PARAMS, BETA, ALPHA):
             "features": PARAMS['features'],
             "pooling" : PARAMS['pooling'].__name__,
             'mkKernals' : PARAMS['mkKernals'],
-            'beta' : BETA,
-            'alpha' : ALPHA,
-            "criterion": type(PARAMS['criterion']).__name__,
+            'beta' : PARAMS['beta'],
+            'alpha' : PARAMS['alpha'],
+            'maxEpochs' : PARAMS.get('maxEpochs', 1)
         }
+    
+    if PARAMS.get('k', None) is not None:
+        HYPERPARAMETERS['k'] = PARAMS['k']
+    
+    PARAMS["criterion"] =  type(PARAMS['criterion']).__name__
+    
     return HYPERPARAMETERS
 
 
@@ -39,6 +46,7 @@ def loadParams(source, criterion_module=None) -> dict:
     """
     source: the saved text itself (multi-line) or a path to a file holding it.
     criterion_module: the module that defines your loss classes (e.g. Cost).
+    
     """
     source = Path(source) / 'hyperparams.txt'
 
@@ -47,7 +55,7 @@ def loadParams(source, criterion_module=None) -> dict:
         for line in infile:
             if not line.strip() or ":" not in line:
                 continue
-            key, value = line.split(":", 1)      # split once, in case a value contains ':'
+            key, value = line.split(":", 1)  
             params[key.strip()] = _parseValue(value.strip())
 
     # Names -> classes
@@ -55,7 +63,11 @@ def loadParams(source, criterion_module=None) -> dict:
         if key in params:
             params[key] = _lookup(nn, params[key], key)
     if criterion_module is not None and "criterion" in params:
-        params["criterion"] = _lookup(criterion_module, params["criterion"], "criterion")(params['alpha'], F_kwargs={'beta': params['beta']})
+        criterion = _lookup(criterion_module, params["criterion"], "criterion")(params['alpha'], F_kwargs={'beta': params['beta']})
+        if 'TopKFBetaLoss' in criterion.__name__ and 'k' in params:
+            params['criterion'] = criterion(params['beta'], {'k': params['k']}, {'beta': params['beta']})
+        else:
+            params['criterion'] = criterion(params['beta'], {'beta': params['beta']})
 
     return params
 

@@ -6,6 +6,7 @@ from tqdm import tqdm
 import numpy as np
 import os
 import json
+from pathlib import Path
 
 import mlflow
 import optuna
@@ -216,7 +217,7 @@ class Trainer:
             }, os.path.join(weightsFolder, "trained_weights.pth"))
         
         #Saving hyperparams in txt file.
-        self.saveHyperparams["Epochs"] = epochs
+        self.saveHyperparams["epochs"] = epochs
 
         with open(os.path.join(weightsFolder, 'hyperparams.txt'), 'w') as f:
             f.write(f"Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
@@ -343,11 +344,22 @@ class Trainer:
             inputs = inputs.to(self.device)
             outputs = self.net(inputs)
             
-        return nn.Sigmoid(outputs)
+        return nn.Sigmoid()(outputs)
+    
+    def probabilities(self, dataloader):
+        probs = []
+        for batch in dataloader:
+            inputs = batch[0]
+            probs.append(self.output(inputs))
+        
+        probs = torch.cat(probs, 0).squeeze().cpu().numpy()
+        return probs
             
-    def loadPretrainModel(self, state_path: str):
+        
+    def loadPretrainModel(self, statePath):
         """Load pretrained model"""
-        checkpoint = torch.load(state_path, weights_only=True)
+        statePath = Path(statePath) / 'trained_weights.pth'
+        checkpoint = torch.load(statePath, weights_only=True)
 
         self.net.load_state_dict(checkpoint["net_state_dict"])
         self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
@@ -413,9 +425,9 @@ def createUNet(PARAMS):
     
     return model
 
-def createTrainer(model, meter, PARAMS, trainLoader, valLoader, beta, alpha, metric='peak_AP'):
+def createTrainer(model, PARAMS, meter=None, trainLoader=None, valLoader=None, metric='peak_AP'):
     
-    HYPERPARAMETERS = u.createHyperparameters(PARAMS, beta, alpha)
+    HYPERPARAMETERS = u.createHyperparameters(PARAMS)
     # Trainer
     trainer = Trainer(model, 
                       trainLoader,
@@ -423,14 +435,14 @@ def createTrainer(model, meter, PARAMS, trainLoader, valLoader, beta, alpha, met
                       meter,
                       PARAMS["criterion"],
                       PARAMS['lr'],
-                      PARAMS['maxEpochs'],
+                      PARAMS.get('maxEpochs', 100),
                       saveHyperparams=HYPERPARAMETERS,
                       trackingMetric=metric,
+                      startEpoch=PARAMS.get('epochs', 1)
                       )
     return trainer
 
 def main():
-    from UNet import UNet
     from spectrum_loader import load_dataset
 
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
@@ -446,7 +458,7 @@ def main():
     if loadPath is not None:
         trainer.loadPretrainModel(loadPath)
 
-    trainer.run(metricSave=False, metricFilename=cf.METRICSFILENAME, weightSave=False)
+    trainer.run(metricSave=cf.METRICSAVE, metricFilename=cf.METRICSFILENAME, weightSave=cf.WEIGHTS_PATH)
 
 
 if __name__ == '__main__':

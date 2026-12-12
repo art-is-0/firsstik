@@ -17,13 +17,6 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-UNET_DIR = Path(__file__).resolve().parent
-GEN_DIR = UNET_DIR.parent
-if str(UNET_DIR) not in sys.path:
-    sys.path.insert(0, str(UNET_DIR))
-if str(GEN_DIR) not in sys.path:
-    sys.path.insert(0, str(GEN_DIR))
-
 import uNetConfig as cf
 import utils as u
 import Trainer as t
