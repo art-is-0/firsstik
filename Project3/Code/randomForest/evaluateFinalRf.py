@@ -51,8 +51,8 @@ def loadFinalRfModel(modelPath=None):
     """
     if modelPath is not None:
         p = Path(modelPath)
-    elif (RESULTS_DIR / "rf_winner_trNone.joblib").exists():
-        p = RESULTS_DIR / "rf_winner_trNone.joblib"
+    elif (RF_RESULTS_DIR / "rf_winner_trNone.joblib").exists():
+        p = RF_RESULTS_DIR / "rf_winner_trNone.joblib"
     else:
         weightsRoot = PROJECT_DIR / "Results" / "Weights"
         p = sorted(weightsRoot.glob("RandomForest_*"))[-1] / "trained_model.joblib"

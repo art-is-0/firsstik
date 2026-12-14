@@ -30,8 +30,8 @@ def loadSimulatedSplit(splitName, datasetsDir=DATASETS_DIR, maxSpectra=None):
     LLM-assisted
     ------------
     Tool: Gemini (November 2026)
-    Role: Adjusted function to match oscarSimulator/simulate.py's .npz schema.
-    Modifications: Verify keys against the regenerated .npz files.
+    Role: Adjusted function to match oscarSimulator/simulate.py's .npz scheme.
+    Modifications: Verified keys against the regenerated .npz files.
     """
     npzPath = Path(DATASETS_DIR) / f"{splitName}.npz"
     if not npzPath.exists():

@@ -1,6 +1,5 @@
 """
-Random Forest trainer and Optuna/MLflow search aligned with the shared
-Project3/Code/generalized pipeline.
+Random Forest trainer and Optuna/MLflow search aligned with the shared pipeline.
 
 Usage
 -----
@@ -11,7 +10,7 @@ LLM-assisted
 ------------
 Tool: Gemini (December 2026)
 Role: Refactored RF trainer & Optuna/MLflow search to reuse shared
-generalized/{config, plotting, tabularUtils, data, models}.
+    generalized/{config, plotting, tabularUtils, data, models}.
 """
 # ==============================================================================
 #   Imports & Paths
@@ -46,7 +45,7 @@ from data.datasets import loadSimulatedSplit
 from data.features import extractChannelFeatures
 from models.evaluation import evaluatePeakFinder
 from models.peakFinder import ExternalProbaPeakFinder
-from plotting import plotSpectrumComparison
+from plotting import plotSpectrumComparison, plotSpectrumPrediction
 from spectrum_loader import load_dataset
 from tabularUtils import buildTabularDataset, computeFBetaLoss, extractArrays
 
@@ -149,7 +148,7 @@ class RandomForestTrainer:
         """
         Save trained Rnadom Forest and hyperparams.txt into Project3/Results/Weights/.
         """
-        folder = WEIGHTS_PATH / f"RandomForest_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+        folder = WEIGHTS_DIR / f"RandomForest_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
         os.makedirs(folder, exist_ok=True)
         joblib.dump(self.model, folder / "trained_model.joblib", compress=3)
         with open(folder / "hyperparams.txt", "w") as f:
@@ -162,7 +161,7 @@ class RandomForestTrainer:
         return folder
     
     def _saveTrainHistory(self, filename):
-        path = METRICS_PATH / filename
+        path = METRICS_DIR / filename
         with open(path, "w") as f:
             json.dump(self.metrics, f, indent=2)
         return path
@@ -237,7 +236,7 @@ def prepareSharedData():
     
     rng = np.random.default_rng(SEED)
     t0 = time.perf_counter()
-    xTrain, yTrainSoft, yTrainBin = buildRfTableFromLabels(trainCounts, trainSoftLabels, rng)
+    xTrain, yTrainSoft, yTrainBin = buildTabularDataset(trainCounts, trainSoftLabels, rng)
     valFeaturesList = [extractChannelFeatures(c) for c in valCounts]
     print(
         f"Prepared features in {time.perf_counter() - t0:.1f}s |"

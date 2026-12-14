@@ -55,8 +55,8 @@ def buildTabularDataset(
     LLM-assisted
     ------------
     Tool: Gemini (December 2026)
-    Role: Bridges soft Gaussian-bump targets to tabular Random Forest training
-        with hard-negative mining.
+    Role: Bridges soft Gaussian-bump targets to tabular training with
+        hard-negative mining.
     """
     xParts, ySoftParts, yBinParts = [], [], []
     nSpectra = countsArray.shape[0]

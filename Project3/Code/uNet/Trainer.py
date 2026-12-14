@@ -351,7 +351,7 @@ class Trainer:
     def loadPretrainModel(self, statePath):
         """Load pretrained model"""
         statePath = Path(statePath) / 'trained_weights.pth'
-        checkpoint = torch.load(statePath, weights_only=True)
+        checkpoint = torch.load(statePath, map_location=self.device, weights_only=True)
 
         self.net.load_state_dict(checkpoint["net_state_dict"])
         self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
@@ -446,7 +446,7 @@ def main():
     trainer = createTrainer(model, cf.PARAMS, MeterUNet, trainLoader,
                             valLoader, cf.METRIC)
     
-    trainer.run(metricSave=cf.METRICSAVE, metricFilename=cf.METRICSFILENAME, weightSave=cf.WEIGHTS_DIR)
+    trainer.run(metricSave=cf.METRICSAVE, metricFilename=cf.METRICSFILENAME, weightSave=cf.WEIGHTSSAVE)
 
 
 if __name__ == '__main__':

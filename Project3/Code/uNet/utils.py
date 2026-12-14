@@ -62,12 +62,13 @@ def loadParams(source, criterion_module=None) -> dict:
     for key in ("aenc", "adec", "pooling"):
         if key in params:
             params[key] = _lookup(nn, params[key], key)
-    if criterion_module is not None and "criterion" in params:
-        criterion = _lookup(criterion_module, params["criterion"], "criterion")(params['alpha'], F_kwargs={'beta': params['beta']})
-        if 'TopKFBetaLoss' in criterion.__name__ and 'k' in params:
-            params['criterion'] = criterion(params['beta'], {'k': params['k']}, {'beta': params['beta']})
+
+    if "criterion" in params and criterion_module is not None:
+        lossClass = _lookup(criterion_module, params["criterion"], "criterion")
+        if lossClass.__name__ == "TopKFBetaLoss" and "k" in params:
+            params["criterion"] = lossClass(params["alpha"], {"k": params["k"]}, {"beta": params["beta"]})
         else:
-            params['criterion'] = criterion(params['beta'], {'beta': params['beta']})
+            params["criterion"] = lossClass(params["alpha"], {"beta": params["beta"]})
 
     return params
 
