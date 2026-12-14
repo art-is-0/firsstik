@@ -9,6 +9,7 @@ uproot>=5.7.8        # reads .root files without a ROOT installation (extract_ba
 uncertainties >= 3.2.3
 # Running spectrum_generator.ipynb
 ipykernel>=7.4.0
+seaborn
 
 # pytorch
 torch
