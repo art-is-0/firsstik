@@ -34,8 +34,8 @@ from data_reader import readSpectraPerDetector, MEASURED_DIR
 from background_estimation import snipBackground
 from detector import LaBr3Detector
 
-# randomForest/ itself must be on the path: datasets.py imports randomForest/config.py
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "randomForest"))
+# Code/ must be on the path: the shared data/ and models/ packages and config.py live there
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from data.datasets import loadSimulatedSplit, getVisiblePeaks
 
 import numpy as np

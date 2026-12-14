@@ -3,12 +3,12 @@
 A 1D U-Net that finds peaks in simulated OSCAR LaBr₃ spectra. The network takes a whole spectrum
 (counts per channel) and returns, for every channel, a logit for "a peak is centred here". A
 sigmoid turns this into a score between 0 and 1, and peaks are read off that score curve with the
-**same evaluation code as the random forest** (`../randomForest/models/`), so the two models are
-compared on the same metrics.
+**same shared evaluation code as the other models** (`../models/`), so all models are compared on
+the same metrics.
 
-The data come from `../oscarSimulator` (simulated spectra with exact peak labels; see its README).
-Results (weights, metric histories, figures) are written outside `Code/`, in the repo-level
-`Results/` and `Figures/` folders.
+Since the restructure, the shared settings and evaluation code live one level up in `Code/`
+(see `../README.md`). The data come from `../oscarSimulator` (see its README). Results (weights,
+metric histories, figures) are written to the repo-level `Results/` and `Figures/` folders.
 
 ## How the pieces fit together
 
@@ -24,154 +24,123 @@ UNet.py: UNet                           whole spectrum in, one logit per channel
         │
         ▼
 Trainer.py: Trainer.run()               AdamW, warm-up + cosine learning rate,
-        │                               loss from ../Cost.py (e.g. BCE_FBetaLoss)
+        │                               loss from ../Cost.py (now TopKFBetaLoss)
         │   after every epoch, on the validation split:
-        │     sigmoid(logits) ─► randomForest/models/peakFinder.py: ExternalProbaPeakFinder
-        │                      ─► randomForest/models/evaluation.py: evaluatePeakFinder
+        │     sigmoid(logits) ─► ../models/peakFinder.py: ExternalProbaPeakFinder
+        │                      ─► ../models/evaluation.py: evaluatePeakFinder
         │                         (peak AP, F0.5, precision, recall, ...)
         ▼
 best epoch (by peak_AP) saved to  Results/Weights/UNet_<date_time>/
         trained_weights.pth + hyperparams.txt
         │
         ▼
-evaluateFinalUNet.py                    load newest run, tune the probability threshold
-                                        on validation, compare with find_peaks baseline
+evaluateFinalUNet.py                    load a run, predict a split (cached in Results/uNet/),
+                                        tune/apply the threshold with ../evaluateModel.py
 ```
 
 **Order of use:**
 
 1. `uNetParameterSearch.ipynb`: grid sweeps over architecture, activation functions and loss
    settings (each run trained for 20 epochs, scored by best validation peak AP).
-2. Put the chosen settings in `uNetConfig.py` (`PARAMS`) and train with `Trainer.py`.
-3. `evaluateFinalUNet.py`: threshold tuning and comparison on the validation split.
+2. Put the chosen settings in `uNetConfig.py` (`PARAMS`) and train with `python Trainer.py`.
+3. `python evaluateFinalUNet.py --split validation` (threshold tuning); the test split only once,
+   with the frozen threshold: `--split test --threshold <tuned>`.
 
 ## How to use a trained U-Net
 
-Each training run that saves weights gets its own folder `Results/Weights/UNet_<date_time>/`
-with `trained_weights.pth` (network + optimiser state) and `hyperparams.txt` (the settings needed
-to rebuild the network). To load a run and get peak scores for a set of spectra:
+Each saved run has its own folder `Results/Weights/UNet_<date_time>/` with `trained_weights.pth`
+(network + optimiser state) and `hyperparams.txt` (the settings needed to rebuild the network).
 
 ```python
 import torch
 import uNetConfig as cf          # import first: puts Code/ on sys.path
 import utils as u
 import Trainer as t
-from spectrum_loader import load_dataset
 
-device = 'cuda' if torch.cuda.is_available() else 'cpu'
+uNetRunDir = sorted(cf.WEIGHTS_DIR.glob("UNet*"))[-1]          # newest run
+PARAMS = u.loadParams(uNetRunDir)                               # without a loss module, see note 3
+model = t.createUNet(PARAMS)
+trainer = t.createTrainer(model, PARAMS)
+# trainer.loadPretrainModel(uNetRunDir) fails on a computer without CUDA (note 1), so:
+model.load_state_dict(torch.load(uNetRunDir / "trained_weights.pth", map_location=trainer.device,
+                                 weights_only=True)["net_state_dict"])
 
-# 1. Pick a run (here: the newest one) and the data
-uNetRunDir = sorted(cf.WEIGHTS_PATH.glob("UNet*"))[-1]
-_, valLoader, testLoader = load_dataset(cf.LABELS, cf.SIGNIFICANCE, True)
-
-# 2. Rebuild the network from hyperparams.txt and load the weights
-PARAMS = u.loadParams(uNetRunDir)
-model = t.createUNet(PARAMS).to(device)
-checkpoint = torch.load(uNetRunDir / "trained_weights.pth", map_location=device, weights_only=True)
-model.load_state_dict(checkpoint["net_state_dict"])
-model.eval()
-
-# 3. Predict: the network gives logits, the sigmoid turns them into scores in [0, 1]
-probs = []
-with torch.no_grad():
-    for batch in valLoader:                      # batch = (counts, target, weight)
-        probs.append(torch.sigmoid(model(batch[0].to(device))))
-valProbs = torch.cat(probs).squeeze(1).cpu().numpy()   # shape (nSpectra, nChannels)
+# Scores in [0, 1] per channel; probabilities() takes anything that yields batches with the
+# counts first, e.g. a DataLoader from spectrum_loader.load_dataset or [(countsTensor,)]
+probs = trainer.probabilities(valLoader)          # (nSpectra, 8192)
 ```
 
-To turn one score curve into peak positions, use the shared random-forest code
-(`randomForest/` must be on `sys.path`; importing `Trainer` already adds it):
+`probabilities()` ends with `.squeeze()`, so a single spectrum gives shape `(8192,)`, not
+`(1, 8192)`. Input counts must have shape `(nSpectra, 1, 8192)` and type `float32`.
+
+To turn a score curve into peak positions, and to score a whole split:
 
 ```python
-from models.matching import extractPeaksFromProbabilities
-peakChannels, peakScores = extractPeaksFromProbabilities(valProbs[0], probThreshold=0.5)
+from models.matching import extractPeaksFromProbabilities       # Code/ is on sys.path
+peakChannels, peakScores = extractPeaksFromProbabilities(probs[0], probThreshold=0.5)
 ```
 
-For metrics over a whole split, wrap the scores in
-`ExternalProbaPeakFinder(valProbs, probThreshold=...)` and pass it to `evaluatePeakFinder`, as
-`evaluateFinalUNet.py` does. The threshold should be tuned on validation (that script does it).
+`../evaluateModel.py: evaluateSavedProbs(probs, ...)` does the full evaluation (threshold sweep on
+validation, metrics, plots), as `evaluateFinalUNet.py` does. Use the threshold tuned on validation.
+
+**Measured spectra:** the calibrated 27Al and 106Pd spectra (2 keV/channel) can be used directly
+after cutting to the first 8192 bins, since 2 keV/channel is inside the training gain range
+(1.0–2.5 keV/channel). `SpectrumFits.forModels()` in `../dataProcessing/spectrum_labeler.py`
+returns them in the right shape and type, plus the offset and gain to convert peak channels back to
+keV.
 
 Things to know:
 
-- Run from inside `uNet/` (or put it on `sys.path`), since the files import each other by name.
+- Run from inside `uNet/` (or put it first on `sys.path`). `uNet/` has its own `utils.py`, and
+  other folders on the path may have one too; Python uses the first one it finds.
 - Importing `Trainer` needs `mlflow` and `optuna` installed, even if you only predict.
-- Importing `uNetConfig` creates `Results/` and `Figures/` at the repo root if they don't exist.
-- The spectra must be in the same channel binning as the simulated training data.
+- Creating a `Trainer` also loads the simulated validation split, and prints a warning about
+  `GradScaler("cuda")` on a computer without a GPU; both are harmless for prediction.
 
 ## Files
 
-### Settings and helpers
-
 | File | What it does |
 |---|---|
-| `uNetConfig.py` | Central settings. `SEED`, which peaks count as targets (`LABELS = (0, 1, 2)`, `SIGNIFICANCE = 7`), loss weights `ALPHA`/`BETA`, and `PARAMS`, the dict describing the model and training run (stem channels, feature sizes per level, activations, pooling, multi-kernel sizes, loss, learning rate, epochs). Also defines and **creates** `Results/`, `Results/Weights/`, `Results/Metrics/` and `Figures/` at the repo root on import, and seeds torch/numpy. |
-| `utils.py` | `createHyperparameters` turns `PARAMS` into a plain dict of strings/numbers for `hyperparams.txt`. `loadParams(runFolder, Cost)` does the reverse: reads `hyperparams.txt` from a saved run and rebuilds the classes (`nn.ReLU`, `nn.AvgPool1d`, the loss) so the model can be recreated. |
+| `uNetConfig.py` | U-Net settings. Takes `SEED`, `LABELS`, `SIGNIFICANCE`, `FBETA` and all paths (`WEIGHTS_DIR`, `METRICS_DIR`, `FIGURES_DIR`, ...) from `../config.py`, and adds the loss settings (`BETA = 0.4`, `ALPHA = 0.08`, `K = 55`) and `PARAMS`, the dict describing the model and training run (stem channels, feature sizes per level, activations, pooling, multi-kernel sizes, loss, learning rate, epochs). Also `METRICSAVE`, `WEIGHTSSAVE`, `METRICSFILENAME` for `Trainer.main()`. Seeds torch/numpy on import. |
+| `utils.py` | `createHyperparameters(PARAMS)` turns `PARAMS` into plain values for `hyperparams.txt`; `loadParams(runFolder)` reads them back and rebuilds the classes (`nn.Mish`, `nn.AvgPool1d`, ...) so the model can be recreated. |
+| `UNet.py` | The model. Building blocks: `MultiKernelBlock` (parallel 1D convolutions with different kernel sizes, concatenated and mixed with a 1×1 conv, so one layer sees both narrow and wide structures), `DoubleConv`, and an unused `DoubleMultiKernelBlock`. `UNet`: stem convolution (kernel 7) → encoder with one `MultiKernelBlock` per entry in `features`, pooling (÷2) between levels, the last level acting as bottleneck → decoder that upsamples with `ConvTranspose1d`, concatenates the matching encoder output (skip connection) and applies `DoubleConv` → 1×1 conv to one output channel. Outputs **logits**. The spectrum length must be divisible by 2^(len(features)−1). |
+| `Trainer.py` | `Trainer`: the training loop (mixed precision, gradient clipping at 1.0, per-channel weights in the loss). After each epoch it runs validation and `evaluateValidation()` (soft F0.5 plus the shared peak-level metrics), keeps the best `trackingMetric` (default `'peak_AP'`) and saves that checkpoint. `run()` is normal training, `runSearch(trial)` the Optuna/MLflow version. For prediction: `output(inputs)` (sigmoid of the network output) and `probabilities(loader)`. Helpers `createUNet(PARAMS)` and `createTrainer(model, PARAMS, meter=None, trainLoader=None, valLoader=None)`; `main()` trains with `uNetConfig.PARAMS`. |
+| `uNetParameterSearch.ipynb` | The hyperparameter study: three grid sweeps in sequence, each fixing the winner of the previous one: (1) stem channels × base feature size × multi-kernel sizes, (2) encoder × decoder activation, (3) `TopKFBetaLoss` weight α × top-k percentage. Each run's history is saved as JSON and only retrained if missing (or `RERUN = True`); each sweep ends with a heatmap of best validation peak AP. |
+| `evaluateFinalUNet.py` | `loadFinalUNet()` loads the newest (or `--run-dir`) run onto the available device; predictions for a split are cached in `Results/uNet/unet_<split>_probs.npy` and scored with `../evaluateModel.py: evaluateSavedProbs`. `--real-file` plots predictions for measured spectra stored as `.npy`/`.npz` (8192 channels). |
 
-### The network
+## Shared code it uses (in `Code/`)
 
-| File | What it does |
-|---|---|
-| `UNet.py` | The model. Building blocks: `MultiKernelBlock` (parallel 1D convolutions with different kernel sizes, concatenated, then mixed with a 1×1 conv; lets one layer see both narrow and wide structures), `DoubleConv` (two conv + activation layers) and an unused `DoubleMultiKernelBlock`. `UNet`: a stem convolution (kernel 7) → encoder with one `MultiKernelBlock` per entry in `features`, pooling (÷2) between levels, the last level acting as bottleneck → decoder that upsamples with `ConvTranspose1d`, concatenates the matching encoder output (skip connection) and applies `DoubleConv` → 1×1 conv to one output channel. Outputs **logits** (no sigmoid). The spectrum length must be divisible by 2^(len(features)−1). |
-
-### Training
-
-| File | What it does |
-|---|---|
-| `Trainer.py` | `Trainer` class: the training loop. Per epoch it trains (mixed precision with bfloat16, gradient clipping at 1.0, per-channel weights passed to the loss), then runs validation and calls `evaluateValidation()`, which computes the soft F0.5 and the peak-level metrics through the random-forest evaluation code. It keeps the best value of `trackingMetric` (default `'mean_F0.5_loss'`, but `createTrainer` and the notebook use `'peak_AP'`) and saves that checkpoint. `run()` is normal training; `runSearch(trial)` is the Optuna/MLflow version with pruning. `MeterUNet` collects the batch F0.5 during an epoch. Helper functions `createUNet(PARAMS)` and `createTrainer(...)` build both from a `PARAMS` dict, and `main()` trains with the settings in `uNetConfig.py`. |
-
-### Search and evaluation
-
-| File | What it does |
-|---|---|
-| `uNetParameterSearch.ipynb` | The main hyperparameter study, done as three grid sweeps in sequence, each fixing the winner of the previous one: (1) stem channels × base feature size × multi-kernel sizes, (2) encoder × decoder activation (ReLU, GELU, Mish), (3) `TopKFBetaLoss` weight α × top-k percentage. Each run's metric history is saved to `Results/Metrics/UNet/*.json` and only re-trained if missing (or `RERUN = True`). Each sweep ends with a heatmap of best validation peak AP saved to `Figures/UNet/`. A learning-rate sweep is present but commented out. |
-| `uNetParameterSearch.py` | A plain-script export of the notebook (same content, with `# In[n]:` markers). |
-| `Search.py` | An earlier Optuna + MLflow search (study `unet_new` in `optuna.db`), here sampling only the activation functions. Seems superseded by the notebook. |
-| `evaluateFinalUNet.py` | Loads the newest `Results/Weights/UNet*` run, rebuilds the model from `hyperparams.txt`, predicts on the validation split, sweeps the probability threshold (0.30–0.85) and picks the one with the best F0.5, then compares the U-Net with the `find_peaks` baseline and saves `Results/Metrics/val_unet_summary.json` plus figures. |
-| `output.py` | A quick script that loads one set of weights and plots one test spectrum with the network output and the true peak positions. Looks like an early inspection tool. |
-
-## Dependencies outside this folder
-
-- `../spectrum_loader.py`: `load_dataset` builds the datasets and dataloaders (targets and weights).
-  `output.py` uses the near-identical `../spectrum_loader_copy.py`.
-- `../Cost.py`: the losses. `FBetaLoss` (soft 1 − F_β, also used as a metric), `BCE_FBetaLoss`
-  (α·weighted BCE + (1−α)·F_β loss), `PerSpectrumTopKLoss` (BCE averaged over only the hardest k %
-  of channels per spectrum) and `TopKFBetaLoss` (α·top-k BCE + (1−α)·F_β loss).
-- `../randomForest/`: `data/datasets.py` (`loadSimulatedSplit`), `models/peakFinder.py`
-  (`ExternalProbaPeakFinder`, `ScipyFindPeaksBaseline`), `models/evaluation.py`
-  (`evaluatePeakFinder`, `saveEvaluationSummary`) and, in `evaluateFinalUNet.py`, `LABELS`,
-  `SIGNIFICANCE` and `plotSpectrumPrediction` from `randomForestSearch.py`. The scripts add these
-  folders to `sys.path` themselves.
-- `../plotParams.py` (figure widths, in the notebook).
-- Packages: `torch`, `numpy`, `matplotlib`, `seaborn`, `tqdm`, `mlflow`, `optuna`. A GPU is
-  assumed in places (`GradScaler("cuda")`, `autocast('cuda')`).
+- `config.py`: labels, significance, F-beta and all paths, shared by all models.
+- `spectrum_loader.py`: `load_dataset` builds the dataloaders (targets and weights).
+- `Cost.py`: the losses. `FBetaLoss` (soft 1 − F_β, also the validation metric), `BCE_FBetaLoss`,
+  `PerSpectrumTopKLoss` (BCE over only the hardest k % of channels per spectrum) and
+  `TopKFBetaLoss` (α·top-k BCE + (1−α)·F_β loss, used now).
+- `data/datasets.py` (`loadSimulatedSplit`), `models/peakFinder.py`, `models/evaluation.py`,
+  `models/matching.py`, `evaluateModel.py`, `plotParams.py`.
+- Packages: `torch`, `numpy`, `matplotlib`, `seaborn`, `tqdm`, `mlflow`, `optuna`.
 
 ## Notes and things to check
 
-These are things I noticed while reading. I have not run the scripts or changed anything.
+Found by reading the code after the restructure, and by loading the newest run
+(`UNet_20261211_153646`) on a computer without a GPU.
 
-1. **Peak positions are in channels of the simulated binning.** The network has no explicit
-   energy axis, so the receptive field and kernel sizes are tied to the simulated channel width.
-   Real spectra with a different binning would need rebinning first.
-2. **`Trainer.py`'s `main()` saves nothing.** It calls `trainer.run(metricSave=False, ...,
-   weightSave=False)`, so running the file as is trains a model but writes no weights or history.
-3. **`Search.py` and `output.py` look outdated.** They import `uNetConfig` as
-   `firsstik.Project3.Code.uNet.uNetConfig` (only works from the home folder), and they pass
-   *lists* of activation functions to `UNet`, which now expects a single class. `Trainer.output()`
-   returns `nn.Sigmoid(outputs)`, which constructs a module rather than applying the sigmoid; it
-   is only used by `output.py`.
-4. **Loss-sweep cell in the notebook.** After the cost-function sweep the winner is rebuilt as
-   `CRITERION(ALPHAS[a], F_kwargs={'beta': Ks[b]})`, so the top-k percentage ends up as β and k
-   is not passed. This only matters if later cells use `PARAMS['criterion']`.
-5. **β is written in several places.** `uNetConfig.BETA = 0.7` is what goes into
-   `hyperparams.txt` and is used for the validation `FBeta_metric`, but the loss in `PARAMS` uses
-   β = 0.5, and the notebook's loss sweep uses β = 0.4. `utils.loadParams` rebuilds the loss from
-   the saved `beta`, so a reloaded loss may differ from the one used in training (this does not
-   affect predictions, only further training).
-6. **Spelling of the kernel key.** `uNetConfig.PARAMS` and `Trainer.createUNet` use
-   `'mkKernals'`; the first `PARAMS` cell in the notebook uses `'mkKernels'`. The notebook works
-   because it sets `'mkKernals'` itself after the first sweep.
-7. **Label settings are shared with the random forest.** Both use `LABELS = (0, 1, 2)` and
-   significance > 7 (from `uNetConfig.py` and `randomForestSearch.py` respectively), but they are
-   defined in two places and must be kept in sync by hand.
-8. `evaluateFinalUNet.py`'s docstring and some comments still say "Random Forest"; it evaluates
-   the U-Net. It only uses the validation split; there is no test-split evaluation here yet.
+1. **`Trainer.loadPretrainModel` fails without CUDA** for runs trained on a GPU, because
+   `torch.load` is called without `map_location`. Adding `map_location=self.device` fixes it and
+   changes nothing on a GPU machine (`evaluateFinalUNet.py` already does this).
+2. **`uNetParameterSearch.ipynb` still uses the old path names** `cf.METRICS_PATH` and
+   `cf.FIGURES_PATH` (24 places); `uNetConfig.py` now calls them `METRICS_DIR` and `FIGURES_DIR`.
+   Re-running the notebook stops at the first of them.
+3. **`utils.loadParams(run, Cost)` fails** with `AttributeError: 'TopKFBetaLoss' object has no
+   attribute '__name__'`: the loss is created first and then used as if it were the class.
+   Without the second argument it works, and the criterion stays the string `'TopKFBetaLoss'`.
+   That is fine for prediction, but continuing training from a saved run needs the loss rebuilt.
+4. **`Trainer.main()` passes `weightSave=cf.WEIGHTS_DIR`**, a path where `True`/`False` is
+   expected. A path counts as `True`, so weights are always saved and `cf.WEIGHTSSAVE = False` has
+   no effect. Metrics are not saved (`METRICSAVE = False`).
+5. **Kernel key spelling.** The code uses `'mkKernals'`; the first `PARAMS` cell in the notebook
+   uses `'mkKernels'`. The notebook still works because it sets `'mkKernals'` after the first sweep.
+6. **Peak positions are in channels of the simulated binning.** The kernel sizes and receptive field
+   are tied to the channel width; spectra outside the training gain range would need rebinning.
+
+This README was written by Claude for a reader who did not write the code
+(see `../UsesOfGenerativeAIHannah.md`).
