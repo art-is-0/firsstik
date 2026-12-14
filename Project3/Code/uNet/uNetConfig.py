@@ -1,33 +1,37 @@
 from pathlib import Path
-import torch.nn as nn
 import sys
-import torch
 import numpy as np
+import torch
+import torch.nn as nn
 import utils as u
 
-SEED = 2026
-LABELS = (0, 1, 2)
-SIGNIFICANCE = 7
-BETA = 0.7
-ALPHA = 0.6
-K = 10
 
-ROOT = Path(__file__).resolve().parent.parent.parent   # Repo root
-FIGURES_PATH = ROOT / "Figures"
-RESULTS_PATH = ROOT / "Results"
-WEIGHTS_PATH = RESULTS_PATH / 'Weights'
-METRICS_PATH = RESULTS_PATH / 'Metrics'
-
-FIGURES_PATH.mkdir(exist_ok=True)
-RESULTS_PATH.mkdir(exist_ok=True)
-WEIGHTS_PATH.mkdir(exist_ok=True)
-METRICS_PATH.mkdir(exist_ok=True)
+UNET_DIR = Path(__file__).resolve().parent
+CODE_DIR = UNET_DIR.parent
+if str(CODE_DIR) not in sys.path:
+    sys.path.insert(0, str(CODE_DIR))
+    
+import config as scf
 
 
-if str(ROOT / 'Code') not in sys.path:
-    sys.path.insert(0, str(ROOT / 'Code'))
+SEED = scf.SEED
+LABELS = scf.LABELS
+SIGNIFICANCE = scf.SIGNIFICANCE
+BETA = 0.4
+ALPHA = 0.08
+K = 55
+FBETA = scf.FBETA
+METRIC = 'peak_AP'
+
+PROJECT_DIR = scf.PROJECT_DIR
+FIGURES_DIR = scf.FIGURES_DIR
+RESULTS_DIR = scf.RESULTS_DIR
+WEIGHTS_DIR = scf.WEIGHTS_DIR
+METRICS_DIR = scf.METRICS_DIR
+
+if str(scf.CODE_DIR) not in sys.path:
+    sys.path.append(str(scf.CODE_DIR))
 import Cost
-
 
 torch.manual_seed(SEED)
 np.random.seed(SEED)
@@ -38,13 +42,18 @@ PARAMS = {
     'outChannels' : 1,
     'pooling' : nn.AvgPool1d,
     'features' : (64, 128, 256, 512),
-    'aenc' : nn.ReLU,
-    'adec' : nn.ReLU,
-    'criterion' : Cost.BCE_FBetaLoss(0.5 ,F_kwargs={'beta': 0.5}),#Cost.TopKFBetaLoss(ALPHA, {'k': K}, {'beta': BETA}),
-    'lr' : 3e-4,
-    'mkKernals': (3, 5, 7, 9),
-    'maxEpochs' : 20
+    'aenc' : nn.Mish,
+    'adec' : nn.GELU,
+    'criterion' : Cost.TopKFBetaLoss(ALPHA, ce_kwargs={'k': K}, F_kwargs={'beta': BETA}),
+    'lr' : 1.1e-3,
+    'mkKernals': (3, 9, 21),
+    'maxEpochs' : 40,
+    'beta' : BETA,
+    'alpha' : ALPHA,
+    'k' : K
 }
 
-HYPERPARAMETERS = u.createHyperparameters(PARAMS, BETA, ALPHA)
+HYPERPARAMETERS = u.createHyperparameters(PARAMS)
 METRICSFILENAME = None
+METRICSAVE = False
+WEIGHTSSAVE = False

@@ -102,11 +102,6 @@ class UNet(nn.Module):
                  kernel_sizes = (7, 3, 3)):
         super().__init__()
         # Encoder
-        # In the encoder, convolutional layers with the Conv2d function are used to extract features from the input image. 
-        # Each block in the encoder consists of two convolutional layers followed by a max-pooling layer, with the exception 
-        # of the last block which does not include a max-pooling layer.
-        # -------
-        # input: whatever you want
         self.encoder = nn.ModuleList()
         self.decoder = nn.ModuleList()
         self.pool = pooling(kernel_size=2, stride=2)
@@ -125,19 +120,7 @@ class UNet(nn.Module):
             
             in_channels = feature
         
-        # bottleneck = nn.Sequential(
-        #     MultiKernelBlock(in_channels, 
-        #                     features[-1], 
-        #                     activationenc,
-        #                     MK_kernel_sizes),
-        #     MultiKernelBlock(features[-1], 
-        #             features[-1], 
-        #             activationenc,
-        #             MK_kernel_sizes))
-        # self.encoder.append(bottleneck)
-
-
-        # --||-- Decoder
+        # Decoder
         for i in range(1, len(features)):
             self.decoder.append(
                 nn.ConvTranspose1d(features[-i], features[-i], kernel_size=2, stride=2)
@@ -167,11 +150,9 @@ class UNet(nn.Module):
 
         #To reverse connections
         skip_connections = skip_connections[::-1]
- 
-        # Changed from range(0, len(self.decoder) - 1) to  range(0, len(self.decoder), 2)
+
         for idx in range(0, len(self.decoder), 2):
             x = self.decoder[idx](x)
-            # And from [idx] to [idx // 2]
             skip_connection = skip_connections[idx // 2]
  
             if x.shape[2:] != skip_connection.shape[2:]:

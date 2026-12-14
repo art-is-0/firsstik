@@ -1,0 +1,92 @@
+{
+  "scipy.find_peaks": {
+    "name": "scipy.find_peaks",
+    "tp": 5621,
+    "fp": 1381,
+    "fn": 2525,
+    "microPrecision": 0.8027706369608684,
+    "microRecall": 0.6900319175055242,
+    "microF1": 0.7421441774491683,
+    "microFBeta": 0.7773690324722023,
+    "beta": 0.5,
+    "meanPrecision": 0.7630154645637844,
+    "sePrecision": 0.008174320264613507,
+    "meanRecall": 0.7303781067363629,
+    "seRecall": 0.007016505486606027,
+    "meanF1": 0.7220085439976438,
+    "seF1": 0.005771906425360323,
+    "meanFBeta": 0.7416076155395219,
+    "seFBeta": 0.006921151543656267,
+    "precisionAt3": 0.7589098532494759,
+    "sePrecisionAt3": 0.011268369421748687,
+    "precisionAt5": 0.7955357142857143,
+    "sePrecisionAt5": 0.008429970030647712,
+    "calReadyRate": 0.9832285115303984,
+    "seCalReadyRate": 0.005879682111109901,
+    "cleanCalReadyRate": 0.04612159329140461,
+    "seCleanCalReadyRate": 0.00960371957157041,
+    "maeChannels": 2.9927613200294076,
+    "seMaeChannels": 0.06162524599971376,
+    "fitTimeSeconds": 0.0,
+    "inferMsPerSpectrum": 1.9212311620358378,
+    "complexity": "4 hand-tuned parameters (non-learned)",
+    "peakAp": 0.5853250978104712,
+    "channelConfusionMatrix": [
+      [
+        3041046,
+        156316
+      ],
+      [
+        7272,
+        44432
+      ]
+    ],
+    "channelRocAuc": 0.9651521782045959,
+    "channelPrAuc": 0.2141910763503666
+  },
+  "1D U-Net": {
+    "name": "1D U-Net",
+    "tp": 6659,
+    "fp": 1116,
+    "fn": 1487,
+    "microPrecision": 0.8564630225080386,
+    "microRecall": 0.8174564203289958,
+    "microF1": 0.8365052446454369,
+    "microFBeta": 0.8483667125312133,
+    "beta": 0.5,
+    "meanPrecision": 0.8311684142916582,
+    "sePrecision": 0.006033557002310442,
+    "meanRecall": 0.8564503075066022,
+    "seRecall": 0.005359094641618644,
+    "meanF1": 0.8322437850431719,
+    "seF1": 0.004456316392854601,
+    "meanFBeta": 0.829544965626561,
+    "seFBeta": 0.005260717329803004,
+    "precisionAt3": 0.9696016771488469,
+    "sePrecisionAt3": 0.004759122883574891,
+    "precisionAt5": 0.9584821428571428,
+    "sePrecisionAt5": 0.004551079817637343,
+    "calReadyRate": 0.9937106918238994,
+    "seCalReadyRate": 0.0036196970982898917,
+    "cleanCalReadyRate": 0.1069182389937107,
+    "seCleanCalReadyRate": 0.014148562547027815,
+    "maeChannels": 2.279713138765437,
+    "seMaeChannels": 0.051652432108381156,
+    "fitTimeSeconds": NaN,
+    "inferMsPerSpectrum": 0.6599629439879209,
+    "complexity": "1D Multi-Kernel U-Net",
+    "peakAp": 0.7837112225742069,
+    "channelConfusionMatrix": [
+      [
+        3191622,
+        5740
+      ],
+      [
+        4500,
+        47204
+      ]
+    ],
+    "channelRocAuc": 0.9977430120541089,
+    "channelPrAuc": 0.9538165888789369
+  }
+}

@@ -8,7 +8,7 @@ for F0.5, saves `Results/logististicRegression/lr_validation_probs.npy` (and
 Usage
 -----
     python logisticRegression.py --split validation
-    python logisticRegression.py --split test --threshold 0.55
+    python logisticRegression.py --split test --threshold 0.22
 
 LLM-assisted
 ------------
@@ -33,12 +33,9 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-GEN_DIR = Path(__file__).resolve().parent
-CODE_DIR = GEN_DIR.parent
-if str(GEN_DIR) not in sys.path:
-    sys.path.insert(0, str(GEN_DIR))
+CODE_DIR = Path(__file__).resolve().parent
 if str(CODE_DIR) not in sys.path:
-    sys.path.append(str(CODE_DIR))
+    sys.path.insert(str(CODE_DIR))
 
 import plotParams
 from config import FIGURES_DIR, LABELS, RESULTS_DIR, METRICS_DIR, SEED, SIGNIFICANCE, WEIGHTS_DIR

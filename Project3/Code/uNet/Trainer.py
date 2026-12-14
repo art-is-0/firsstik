@@ -6,6 +6,7 @@ from tqdm import tqdm
 import numpy as np
 import os
 import json
+from pathlib import Path
 
 import mlflow
 import optuna
@@ -15,20 +16,12 @@ import uNetConfig as cf
 import utils as u
 from UNet import UNet
 
-ROOT_DIR = cf.ROOT
-CODE_DIR = ROOT_DIR / 'Code'
-RF_DIR = CODE_DIR / 'randomForest'
-uNET_DIR = CODE_DIR / 'uNet'
-
-if str(uNET_DIR) not in sys.path:
-    sys.path.insert(0, str(uNET_DIR))
-    
-for p in (str(CODE_DIR), str(RF_DIR)):
-    if p not in sys.path:
-        sys.path.append(p)
+# for p in (str(cf.UNET_DIR), str(cf.GEN_DIR), str(cf.CODE_DIR)):
+#     if p not in sys.path:
+#         sys.path.insert(0, p)
 
 import Cost  
-from data.datasets import loadSimulatedSplit, getVisiblePeaks
+from data.datasets import loadSimulatedSplit
 from models.evaluation import evaluatePeakFinder
 from models.peakFinder import ExternalProbaPeakFinder
 
@@ -39,7 +32,7 @@ from torch.amp import GradScaler, autocast
 
 
 device = 'cuda' if torch.cuda.is_available() else 'cpu'
-FBeta_metric = Cost.FBetaLoss(beta=cf.BETA).to(device)
+FBeta_metric = Cost.FBetaLoss(beta=cf.FBETA).to(device)
 
 class Meter:
     """Base metric creation class"""
@@ -130,7 +123,7 @@ class Trainer:
                  numEpochs: int,
                  startEpoch: int = 0,
                  saveHyperparams: dict | None = None,
-                 trackingMetric = 'mean_F0.5_loss',
+                 trackingMetric = 'peak_AP',
                  metricMinMax = 'max',
                  warmupEpochs = 3
                  ):
@@ -148,8 +141,8 @@ class Trainer:
         self.metrics = {phase: [] for phase in self.phases}
 
         folder = f"{type(net).__name__}_{datetime.now().strftime("%Y%m%d_%H%M%S")}"
-        self.weightsFolder = cf.WEIGHTS_PATH / folder
-        self.metricFile = cf.METRICS_PATH / (folder + '.json') 
+        self.weightsFolder = cf.WEIGHTS_DIR / folder
+        self.metricFile = cf.METRICS_DIR / (folder + '.json') 
 
         self.saveHyperparams = saveHyperparams
         self.trackingMetric = trackingMetric
@@ -205,7 +198,7 @@ class Trainer:
 
         weightsFolder = self.weightsFolder
         if final:  
-            weightsFolder = cf.WEIGHTS_PATH / f"{type(self.net).__name__}_{datetime.now().strftime("%Y%m%d_%H%M%S")}"
+            weightsFolder = cf.WEIGHTS_DIR / f"{type(self.net).__name__}_{datetime.now().strftime("%Y%m%d_%H%M%S")}"
 
         weightsFolder.mkdir(exist_ok=True)
         # Saves
@@ -216,7 +209,7 @@ class Trainer:
             }, os.path.join(weightsFolder, "trained_weights.pth"))
         
         #Saving hyperparams in txt file.
-        self.saveHyperparams["Epochs"] = epochs
+        self.saveHyperparams["epochs"] = epochs
 
         with open(os.path.join(weightsFolder, 'hyperparams.txt'), 'w') as f:
             f.write(f"Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
@@ -343,11 +336,22 @@ class Trainer:
             inputs = inputs.to(self.device)
             outputs = self.net(inputs)
             
-        return nn.Sigmoid(outputs)
+        return nn.Sigmoid()(outputs)
+    
+    def probabilities(self, dataloader):
+        probs = []
+        for batch in dataloader:
+            inputs = batch[0]
+            probs.append(self.output(inputs))
+        
+        probs = torch.cat(probs, 0).squeeze().cpu().numpy()
+        return probs
             
-    def loadPretrainModel(self, state_path: str):
+        
+    def loadPretrainModel(self, statePath):
         """Load pretrained model"""
-        checkpoint = torch.load(state_path, weights_only=True)
+        statePath = Path(statePath) / 'trained_weights.pth'
+        checkpoint = torch.load(statePath, weights_only=True)
 
         self.net.load_state_dict(checkpoint["net_state_dict"])
         self.optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
@@ -358,7 +362,7 @@ class Trainer:
         try:
             path = self.metricFile
             if filename is not None:
-                path = cf.METRICS_PATH / filename
+                path = cf.METRICS_DIR / filename
             with open(path, "w") as outfile:
                 json.dump(self.metrics, outfile)
 
@@ -413,9 +417,9 @@ def createUNet(PARAMS):
     
     return model
 
-def createTrainer(model, meter, PARAMS, trainLoader, valLoader, beta, alpha, metric='peak_AP'):
+def createTrainer(model, PARAMS, meter=None, trainLoader=None, valLoader=None, metric='peak_AP'):
     
-    HYPERPARAMETERS = u.createHyperparameters(PARAMS, beta, alpha)
+    HYPERPARAMETERS = u.createHyperparameters(PARAMS)
     # Trainer
     trainer = Trainer(model, 
                       trainLoader,
@@ -423,30 +427,26 @@ def createTrainer(model, meter, PARAMS, trainLoader, valLoader, beta, alpha, met
                       meter,
                       PARAMS["criterion"],
                       PARAMS['lr'],
-                      PARAMS['maxEpochs'],
+                      PARAMS.get('maxEpochs', 100),
                       saveHyperparams=HYPERPARAMETERS,
                       trackingMetric=metric,
+                      startEpoch=PARAMS.get('epochs', 1)
                       )
     return trainer
 
 def main():
-    from UNet import UNet
     from spectrum_loader import load_dataset
 
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
 
     trainLoader, valLoader, _= load_dataset(cf.LABELS, cf.SIGNIFICANCE, True)
 
-    model = createUNet(cf.PARAMS)
+    model = createUNet(cf.PARAMS).to(device)
     
-    trainer = createTrainer(model, MeterUNet, cf.PARAMS, trainLoader,
-                            valLoader, cf.BETA, cf.ALPHA)
+    trainer = createTrainer(model, cf.PARAMS, MeterUNet, trainLoader,
+                            valLoader, cf.METRIC)
     
-    loadPath = None
-    if loadPath is not None:
-        trainer.loadPretrainModel(loadPath)
-
-    trainer.run(metricSave=False, metricFilename=cf.METRICSFILENAME, weightSave=False)
+    trainer.run(metricSave=cf.METRICSAVE, metricFilename=cf.METRICSFILENAME, weightSave=cf.WEIGHTS_DIR)
 
 
 if __name__ == '__main__':
