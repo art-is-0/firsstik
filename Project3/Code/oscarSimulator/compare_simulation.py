@@ -152,9 +152,19 @@ def fitPeaksAndBackground(keVBinCentres, measuredCounts, keVPeakEnergies, peakTy
 
 
 def compareDataset(datasetPath, detector, args):
-    """Fit, simulate and plot one measured dataset. Returns the path of the saved figure.
+    """Fit, simulate and plot one measured dataset.
+
+    returns: dict with
+        figurePath: path of the saved figure (None with --no-plot)
+        targetKey: e.g. "Al27"
+        spectrum: (counts, labels, parameters) of the simulated spectrum cut to the model input
+            length (DEFAULT_SETTINGS["numberOfChannels"]), in the format simulate.saveSpectraAsDataset takes
+        settings: the simulation settings, with numberOfChannels set to that length
 
     LLM usage: Level 4 (Substantial).
+    Later change (Claude, Opus 5.5, December 2026, at the author's request): the simulated spectrum
+    is always at least the model input length long and is returned for saving as a dataset; the
+    Poisson draw uses a separate random stream per detector; the plot can be switched off.
     """
     targetKey = args.target or targetFromFilename(datasetPath)
     target = TARGETS.get(targetKey, {})
@@ -169,8 +179,11 @@ def compareDataset(datasetPath, detector, args):
     if measured["counts"][detector].sum() == 0:
         raise ValueError(f"Detector {detector} is empty in {datasetPath.name}")
 
-    # Keep only the useful energy range, so the simulation grid stays small
-    numberOfBins = int(np.searchsorted(measured["binEdges"], keVUpperCutoff + 1500.0))
+    # Keep only the useful energy range, so the simulation grid stays small, but at least as many
+    # bins as the models take, so the spectrum can be saved as a dataset (bins above the
+    # cut-off are not used in the fit)
+    numberOfModelChannels = sim.DEFAULT_SETTINGS["numberOfChannels"]
+    numberOfBins = max(int(np.searchsorted(measured["binEdges"], keVUpperCutoff + 1500.0)), numberOfModelChannels)
     binEdges = measured["binEdges"][:numberOfBins + 1]
     binCentres = measured["binCentres"][:numberOfBins]
     measuredCounts = measured["counts"][detector][:numberOfBins]
@@ -224,7 +237,16 @@ def compareDataset(datasetPath, detector, args):
         "backgroundFraction": float(backgroundTotal / max(peakTotal + backgroundTotal, 1e-300)),
     }
     expectedCounts, labels = sim.expectedSpectrum(parameters, inputs, settings)
-    simulatedCounts = np.random.default_rng(args.seed).poisson(expectedCounts)
+    # One independent random stream per detector, so the detectors do not share their noise
+    simulatedCounts = np.random.default_rng([args.seed, detector]).poisson(expectedCounts)
+
+    # The same spectrum cut to the model input length, in the format of the simulated datasets
+    inModelRange = labels["channel"] < numberOfModelChannels
+    datasetSpectrum = (simulatedCounts[:numberOfModelChannels],
+                       {key: values[inModelRange] for key, values in labels.items()},
+                       parameters)
+    datasetSettings = dict(settings, numberOfChannels=numberOfModelChannels)
+    result = {"figurePath": None, "targetKey": targetKey, "spectrum": datasetSpectrum, "settings": datasetSettings}
 
     datasetName = datasetPath.name
     print(f"\n{datasetName} ({targetKey}), detector {detector}, histogram {measured['histogramName']}, "
@@ -233,6 +255,8 @@ def compareDataset(datasetPath, detector, args):
           f"threshold {keVThreshold:.0f} keV, background fraction {parameters['backgroundFraction']:.2f}")
     for keVEnergy, area in zip(keVPeakEnergies, peakAreas):
         print(f"  peak {keVEnergy:7.1f} keV: fitted area {area:9.0f}")
+    if getattr(args, "no_plot", False):
+        return result
 
     def smooth(values):
         return gaussian_filter1d(values.astype(float), args.smooth) if args.smooth > 0 else values
@@ -279,7 +303,8 @@ def compareDataset(datasetPath, detector, args):
     figure.savefig(outputPath, dpi=150)
     plt.close(figure)
     print(f"  saved {outputPath}")
-    return outputPath
+    result["figurePath"] = outputPath
+    return result
 
 
 def resolveDatasets(dataset):
@@ -324,10 +349,30 @@ def main() -> None:
                                      "into these (plot only, the fit uses the original bins)")
     argumentParser.add_argument("--smooth", type=float, default=0.0,
                                 help="optional Gaussian smoothing (original bins) before display binning; 0 = none")
+    argumentParser.add_argument("--save-dataset", action="store_true",
+                                help="simulate every non-empty detector (ignores --detector) and save them as "
+                                     "data/datasets/seed<seed>/simulated_<target>.npz, in the same format as "
+                                     "the training/validation/test sets")
+    argumentParser.add_argument("--no-plot", action="store_true", help="skip the comparison figures")
     args = argumentParser.parse_args()
 
     for datasetPath in resolveDatasets(args.dataset):
-        compareDataset(datasetPath, args.detector, args)
+        if not args.save_dataset:
+            compareDataset(datasetPath, args.detector, args)
+            continue
+
+        # One simulated spectrum per non-empty measured detector, saved as one dataset
+        measuredCounts = readMeasuredSpectra(datasetPath, args.histogram)["counts"]
+        detectors = np.flatnonzero(measuredCounts.sum(axis=1) > 0)
+        results = [compareDataset(datasetPath, int(detector), args) for detector in detectors]
+        targetKey = results[0]["targetKey"] or datasetPath.stem
+        outputPath = sim.saveSpectraAsDataset(
+            [result["spectrum"] for result in results], f"simulated_{targetKey}", results[0]["settings"],
+            seedInfo=f"compare_simulation.py, np.random.default_rng([{args.seed}, detector])",
+            outputDir=sim.DATASETS_DIR / f"seed{args.seed}",
+            extraArrays={"measuredDetector": detectors},
+        )
+        print(f"\n{targetKey}: {len(detectors)} detectors -> {outputPath}")
 
 
 if __name__ == "__main__":

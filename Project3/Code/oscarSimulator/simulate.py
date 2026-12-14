@@ -513,6 +513,79 @@ def saveDataset(dataset, name, settings=DEFAULT_SETTINGS, seedInfo=""):
     return outputPath
 
 
+def saveSpectraAsDataset(spectra, name, settings=DEFAULT_SETTINGS, seedInfo="", outputDir=DATASETS_DIR,
+                         extraArrays=None):
+    """Pack spectra that are already simulated into the makeDataset format and save them.
+
+    For spectra that are not drawn by simulateSpectrum, e.g. the spectra imitating a measured
+    dataset in compare_simulation.py. The arrays and keys are the same as for the training,
+    validation and test sets (counts, numberOfLabels, label* padded to maxPeaksPerSpectrum,
+    the per-spectrum parameters, settingsJson, peakTypesJson, seedInfo), so the same loaders work.
+
+    spectra: list of (counts, labels, parameters), as returned by simulateSpectrum; every counts
+        array must have settings["numberOfChannels"] entries
+    name: file name without .npz
+    outputDir: folder to write to (the normal splits are in DATASETS_DIR / "seed<seed>")
+    extraArrays: optional dict of additional arrays to store, one entry per spectrum
+        (e.g. which measured detector a spectrum imitates)
+
+    returns: path of the written file
+
+    LLM-assisted
+    ------------
+    Tool: Claude (Claude Code, Opus 5.5, December 2026)
+    Level: 3 (Skeleton)
+    Role: wrote the function at the author's request; the packing follows makeDataset and the
+    saving follows saveDataset.
+    Modifications: none yet. Tested by loading the written file with loadSimulatedSplit.
+    """
+    numberOfSpectra = len(spectra)
+    numberOfChannels = settings["numberOfChannels"]
+    maxPeaks = settings["maxPeaksPerSpectrum"]
+    labelKeys = ["channel", "peakType", "keVEnergy", "area", "fwhmChannels", "significance"]
+    parameterKeys = ["totalCounts", "backgroundFraction", "keVOffset", "keVPerChannel", "keVPerChannel2",
+                     "fwhmScale", "numberOfRandomPeaks", "backgroundDetectorIndex", "keVThreshold",
+                     "keVUpperCutoff", "humpScale"]
+
+    dataset = {"counts": np.zeros((numberOfSpectra, numberOfChannels), dtype=np.uint32),
+               "numberOfLabels": np.zeros(numberOfSpectra, dtype=int)}
+    for key in labelKeys:
+        labelName = "label" + key[0].upper() + key[1:]
+        if key == "peakType":
+            dataset[labelName] = np.full((numberOfSpectra, maxPeaks), -1, dtype=int)
+        else:
+            dataset[labelName] = np.full((numberOfSpectra, maxPeaks), np.nan)
+    for key in parameterKeys:
+        dataset[key] = np.zeros(numberOfSpectra)
+
+    for spectrumIndex, (counts, labels, parameters) in enumerate(spectra):
+        if counts.size != numberOfChannels:
+            raise ValueError(f"Spectrum {spectrumIndex} has {counts.size} channels, "
+                             f"settings say {numberOfChannels}")
+        numberOfLabels = labels["channel"].size
+        if numberOfLabels > maxPeaks:
+            raise ValueError(f"{numberOfLabels} labels > maxPeaksPerSpectrum = {maxPeaks}; increase it")
+        dataset["counts"][spectrumIndex] = counts
+        dataset["numberOfLabels"][spectrumIndex] = numberOfLabels
+        for key in labelKeys:
+            dataset["label" + key[0].upper() + key[1:]][spectrumIndex, :numberOfLabels] = labels[key]
+        for key in parameterKeys:
+            dataset[key][spectrumIndex] = parameters[key]
+    for key, values in (extraArrays or {}).items():
+        dataset[key] = np.asarray(values)
+
+    outputDir = Path(outputDir)
+    outputDir.mkdir(parents=True, exist_ok=True)
+    outputPath = outputDir / f"{name}.npz"
+    np.savez_compressed(
+        outputPath, **dataset,
+        settingsJson=np.array(json.dumps(settings)),
+        peakTypesJson=np.array(json.dumps(PEAK_TYPES)),
+        seedInfo=np.array(seedInfo),
+    )
+    return outputPath
+
+
 def main() -> None:
     """Generate and save the training, validation and test sets.
 

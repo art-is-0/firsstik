@@ -1,5 +1,7 @@
 # Gamma-ray energies (keV). Check them against ENSDF and against the measured spectra before
 # drawing conclusions; add or remove peaks with --peaks.
+
+from data_reader import MEASURED_DIR
 ANIHILATION_PEAK_ENERGY_KEV = [
     511
 ] 
@@ -61,6 +63,9 @@ TARGETS = {
         "peaks": SI28_PEAK_ENERGIES_KEV + AL27_PEAK_ENERGIES_KEV + CONTAMINANT_PEAK_ENERGIES_KEV,
         "keVUpperCutoff": 11300.0,
         "keVZoom": (300.0, 3500.0),
+        "histogramName": "energy_cal_labr",
+        "rootPath" : MEASURED_DIR /  "si28-sirius-20190313-142346.root",
+
     },
     "Al27": {
         "label": r"$^{27}$Al",
@@ -68,11 +73,17 @@ TARGETS = {
                   + MG26_PEAK_ENERGIES_KEV + CONTAMINANT_PEAK_ENERGIES_KEV),
         "keVUpperCutoff": 9900.0,
         "keVZoom": (300.0, 3500.0),
+        "histogramName": "h_LaBr3_energy",
+        "rootPath" : MEASURED_DIR /  "27Al_cal2.root",
+                
     },
     "Pd106": {
         "label": r"$^{106}$Pd",
         "peaks": PD106_PEAK_ENERGIES_KEV + CONTAMINANT_PEAK_ENERGIES_KEV,
         "keVUpperCutoff": 5200.0,  # the 106Pd spectrum has hardly any counts above about 5 MeV
         "keVZoom": (300.0, 2000.0),
+        "histogramName": "h_LaBr3_energy",
+        "rootPath" : MEASURED_DIR /  "106Pd_27th.root",
+                
     },
 }
