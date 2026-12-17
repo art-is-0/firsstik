@@ -492,6 +492,69 @@ def prepareMeasuredForModels(binCentres, counts):
 
 
 
+def plotPulls(table, by="keVTrue", pullRange=6.0, binWidth=0.5, numberOfColumns=5, title="", outputPath=None):
+    """Histograms of the pull, (fitted mean - true mean) / fitted error: all fits, then one panel per peak.
+
+
+    A per-peak panel is red if its n pulls disagree with a standard normal by more than 3 standard
+    errors: |mean| > 3 / sqrt(n) or std > 1 + 3 / sqrt(2 n). Otherwise it is blue.
+
+    table: DataFrame with a pull column, i.e. from simulated spectra fitted at their true peaks
+        (SpectrumFits.toDataFrame after fit() without arguments); several can be joined with pd.concat
+    by: column that defines the panels. Use keVTrue, not peakIndex, which can mean different peaks
+        in different spectra
+    pullRange: pulls beyond +-pullRange are counted in the outermost bins; "outside" in the panel
+        title gives their number. mean and std use all pulls, not the clipped ones.
+    outputPath: where to save the figure; None does not save
+    returns: (figure, summary), summary being a DataFrame with n, mean, std, outside and flagged per peak
+
+    LLM-assisted
+    ------------
+    Tool: Claude (Claude Code, Opus 5.5, December 2026)
+    Level: 2 (Snippet)
+    Role: wrote the function on request, to judge the refitting strategy.
+    Modifications: none yet. Tested on simulated_Al27, simulated_Pd106 and simulated_Si28.
+    """
+    if "pull" not in table:
+        raise ValueError("No pull column: fit simulated spectra with .fit() without arguments first")
+    table = table[np.isfinite(table["pull"])]   # failed fits have no pull
+
+    groups = [(value, group["pull"].to_numpy()) for value, group in table.groupby(by)]
+    numberOfRows = int(np.ceil((len(groups) + 1) / numberOfColumns))
+    figure, axesGrid = plt.subplots(numberOfRows, numberOfColumns, squeeze=False, sharex=True,
+                                    layout="constrained", figsize=(2.6 * numberOfColumns, 2.1 * numberOfRows))
+    edges = np.linspace(-pullRange, pullRange, int(round(2 * pullRange / binWidth)) + 1)
+    x = np.linspace(-pullRange, pullRange, 300)
+
+    summary = []
+    for axes, (value, pulls) in zip(axesGrid.flat, [("all", table["pull"].to_numpy())] + groups):
+        n = pulls.size
+        mean, std = pulls.mean(), (pulls.std(ddof=1) if n > 1 else np.nan)
+        outside = int((np.abs(pulls) > pullRange).sum())
+        flagged = bool(abs(mean) > 3 / np.sqrt(n) or std > 1 + 3 / np.sqrt(2 * n))
+        isAll = isinstance(value, str)
+        colour = "0.6" if isAll else ("indianred" if flagged else "steelblue")
+
+        axes.hist(np.clip(pulls, -pullRange, pullRange), bins=edges, color=colour)
+        axes.plot(x, n * (edges[1] - edges[0]) * scipy.stats.norm.pdf(x), color="k", ls="--", lw=0.9)
+        axes.axvline(0, color="k", lw=0.5)
+        name = "all peaks" if isAll else (f"{value:.1f} keV" if by.startswith("keV") else f"{by} {value}")
+        axes.set_title(f"{name}\nn {n}, mean {mean:.3g}, std {std:.3g}, outside {outside}", fontsize=7)
+        if not isAll:
+            summary.append({by: value, "n": n, "mean": mean, "std": std, "outside": outside, "flagged": flagged})
+    for axes in axesGrid.flat[len(groups) + 1:]:
+        axes.set_visible(False)
+
+    figure.supxlabel("pull = (fitted mean - true mean) / fitted error")
+    figure.supylabel("number of fits")
+    if title:
+        figure.suptitle(title)
+    if outputPath:
+        figure.savefig(outputPath, dpi=200)
+        print(f"Saved {outputPath}")
+    return figure, pd.DataFrame(summary)
+
+
 class SpectrumFits:
     """Spectra, their SNIP background and the Gaussian fits to them, kept together.
 
@@ -624,6 +687,35 @@ class SpectrumFits:
             table["keVResidual"] = table["keVMean"] - table["keVTrue"]
             table["pull"] = table["keVResidual"] / table["keVMeanErr"]
         return table
+
+    def isolatedFits(self, fwhmFactor=2, keVNeighbours=None):
+        """toDataFrame, keeping only peaks with no other peak within fwhmFactor x FWHM.
+
+        The distance is between the reference energies (not the fitted means), and FWHM is the
+        detector curve at the peak's own energy. Both peaks of a close pair are removed.
+
+        fwhmFactor: smallest allowed distance to the nearest other peak, in FWHM
+        keVNeighbours: energies that count as neighbours; default is the fitted energies. Give a
+            longer list to include peaks that are in the spectrum but were not fitted.
+
+        LLM-assisted
+        ------------
+        Tool: Claude (Claude Code, Opus 5.5, December 2026)
+        Level: 2 (Snippet)
+        Role: wrote the method; the distance cut and its default were chosen by the author.
+        Modifications: none yet. Tested on the simulated and measured 27Al, 106Pd and 28Si spectra.
+        """
+        table = self.toDataFrame()
+        if table.empty:
+            return table
+        neighbours = np.asarray(self.keVReferences if keVNeighbours is None else keVNeighbours, dtype=float).ravel()
+        neighbours = neighbours[np.isfinite(neighbours)]
+        keVPeaks = table["keVReference"].to_numpy(dtype=float)
+
+        distance = np.abs(keVPeaks[:, None] - neighbours[None, :])   # (fits, neighbours)
+        distance[distance < 1e-3] = np.inf                           # the peak itself is not a neighbour
+        nearest = distance.min(axis=1, initial=np.inf)
+        return table[nearest > fwhmFactor * LaBr3Detector().fwhm(keVPeaks)].reset_index(drop=True)
 
     def plot(self, **plotKwargs):
         """plotFitResults with the stored arrays; plotKwargs are passed on (axes, selectedFits,
