@@ -318,135 +318,118 @@ def plotUltimateComparisonGrid(
     modelOrder=("scipy.find_peaks", "Logistic Regression", "Random Forest", "1D U-Net"),
     savePath=None,
 ):
-    """
-    Full-page Appendix comparison grid:
-      - Columns = 4 models
-      - Rows    = spectra (recommended: 3 spectra per A4 page)
-      - Each cell = stacked [top: spectrum + projected peaks | bottom: P(peak)]
-
-    Parameters
-    ----------
-    spectrumEntries : list of dicts, each with:
-        - "rowLabel": str (e.g. "Test #0" or "27Al (det 0)")
-        - "counts": 1D array (8192,)
-        - "trueCh": 1D array of true/reference peak channels
-        - "trueFwhm": 1D array of FWHM in channels
-        - "xlim": optional (xmin, xmax) tuple
-        - "preds": dict[modelName -> (probs, thr) or (probs, thr, predChOverride)]
-
-    LLM-assisted
-    ------------
-    Tool: Gemini (December 2026)
-    Role: Full-page 4-column multi-spectrum Appendix comparison grid combining
-        projected spectrum peaks (top) and probability curves (bottom).
-    """
     nRows = len(spectrumEntries)
     nCols = len(modelOrder)
 
-    fig = plt.figure(figsize=(plotParams.FULL_WIDTH, min(9.8, 3.15 * nRows)), layout=None)
-    outer = GridSpec(nRows, nCols, figure=fig, hspace=0.22, wspace=0.07,
-                     left=0.09, right=0.99, top=0.94, bottom=0.07)
-    kFmt = FuncFormatter(lambda x, _: f"{int(x/1000)}k" if x >= 1000 else f"{int(x)}")
+    with plt.rc_context({"figure.constrained_layout.use": False}):
+        fig = plt.figure(figsize=(12.0, 2.75 * nRows + 0.9), dpi=300)
+        outer = GridSpec(
+            nRows, nCols, figure=fig,
+            hspace=0.36, wspace=0.07,
+            left=0.07, right=0.99, top=0.93, bottom=0.09,
+        )
+        kFmt = FuncFormatter(lambda x, _: f"{int(x/1000)}k" if x >= 1000 else f"{int(x)}")
 
-    for r, entry in enumerate(spectrumEntries):
-        counts = np.asarray(entry["counts"], dtype=float)
-        trueCh = np.asarray(entry["trueCh"], dtype=float)
-        trueFwhm = np.asarray(entry["trueFwhm"], dtype=float)
-        xlim = entry.get("xlim", (0, counts.size))
-        yMax = max(counts.max() * 3.0, 10.0)
+        for r, entry in enumerate(spectrumEntries):
+            counts = np.asarray(entry["counts"], dtype=float)
+            trueCh = np.asarray(entry["trueCh"], dtype=float)
+            trueFwhm = np.asarray(entry["trueFwhm"], dtype=float)
+            xlim = entry.get("xlim", (0, counts.size))
+            yMax = max(counts.max() * 3.5, 10.0)
 
-        def _yOnCurve(chArr):
-            idx = np.clip(np.rint(chArr).astype(int), 0, counts.size - 1)
-            return np.maximum(counts[idx], 1.0)
+            def _yOnCurve(chArr):
+                idx = np.clip(np.rint(chArr).astype(int), 0, counts.size - 1)
+                return np.maximum(counts[idx], 1.0)
 
-        for c, modelName in enumerate(modelOrder):
-            inner = GridSpecFromSubplotSpec(
-                2, 1, subplot_spec=outer[r, c],
-                height_ratios=[1.12, 0.92], hspace=0.06,
-            )
-            axTop = fig.add_subplot(inner[0])
-            axBot = fig.add_subplot(inner[1], sharex=axTop)
-
-            predItem = entry["preds"][modelName]
-            probs, thr = predItem[0], float(predItem[1])
-            if len(predItem) == 3 and predItem[2] is not None:
-                predCh = np.asarray(predItem[2], dtype=float)
-            else:
-                predCh, _ = extractPeaksFromProbabilities(probs, probThreshold=thr)
-
-            match = matchPeaks(predCh, trueCh, trueFwhm)
-            matchedPred = set(match["matchedPredIdx"].tolist())
-            matchedTrue = set(match["matchedTrueIdx"].tolist())
-            tpPredCh = predCh[sorted(matchedPred)]
-            tpTrueCh = trueCh[sorted(matchedTrue)]
-            fpCh = predCh[[j for j in range(predCh.size) if j not in matchedPred]]
-            fnCh = trueCh[[j for j in range(trueCh.size) if j not in matchedTrue]]
-            mae = float(np.mean(np.abs(match["positionErrors"]))) if match["positionErrors"].size else np.nan
-
-            # --- Top mini-panel: spectrum + projected peak markers ---
-            axTop.plot(counts, "k", lw=0.55, zorder=1)
-            axTop.set_yscale("log")
-            axTop.set_ylim(0.5, yMax)
-            if tpPredCh.size > 0:
-                axTop.scatter(tpPredCh, _yOnCurve(tpPredCh), marker="o", s=9,
-                              color="mediumseagreen", edgecolor="darkgreen", lw=0.35, zorder=4)
-            if fnCh.size > 0:
-                axTop.scatter(fnCh, _yOnCurve(fnCh) * 1.6, marker="v", s=10,
-                              color="darkorange", edgecolor="none", zorder=5)
-            if fpCh.size > 0:
-                axTop.scatter(fpCh, _yOnCurve(fpCh) * 1.6, marker="x", s=12, lw=0.9,
-                              color="crimson", zorder=6)
-
-            axTop.text(
-                0.97, 0.92, f"TP={match['tp']} FP={fpCh.size} FN={fnCh.size}\nMAE={mae:.1f} ch",
-                transform=axTop.transAxes, ha="right", va="top", fontsize=5.3,
-                bbox=dict(boxstyle="round,pad=0.18", fc="white", ec="0.8", alpha=0.85),
-            )
-            axTop.tick_params(labelbottom=False, labelsize=6)
-            if r == 0:
-                axTop.set_title(modelName, fontsize=8, fontweight="bold", pad=5)
-
-            # --- Bottom mini-panel: P(peak) + threshold + TP/FN/FP lines ---
-            axBot.plot(probs, color="steelblue", lw=0.7, zorder=2)
-            axBot.axhline(thr, color="0.5", ls=":", lw=0.6)
-            if tpTrueCh.size > 0:
-                axBot.vlines(tpTrueCh, 0.0, 1.0, colors="mediumseagreen", alpha=0.55, lw=0.75, zorder=1)
-            if fnCh.size > 0:
-                axBot.vlines(fnCh, 0.0, 1.0, colors="darkorange", ls="--", alpha=0.8, lw=0.8, zorder=3)
-            if fpCh.size > 0:
-                axBot.vlines(fpCh, 0.0, 1.0, colors="crimson", ls="--", alpha=0.65, lw=0.75, zorder=4)
-
-            axBot.set_ylim(-0.04, 1.12)
-            axBot.set_xlim(*xlim)
-            axBot.xaxis.set_major_formatter(kFmt)
-            axBot.tick_params(labelsize=6)
-
-            # Clean left-only y-labels and row title
-            if c == 0:
-                axTop.set_ylabel("Counts", fontsize=6.5)
-                axBot.set_ylabel("P(peak)", fontsize=6.5)
-                axTop.text(
-                    -0.38, -0.05, entry["rowLabel"], transform=axTop.transAxes,
-                    rotation=90, va="center", ha="center", fontsize=7.5, fontweight="bold",
+            for c, modelName in enumerate(modelOrder):
+                # hspace=0.0 glues top & bottom directly together on one shared border!
+                inner = GridSpecFromSubplotSpec(
+                    2, 1, subplot_spec=outer[r, c],
+                    height_ratios=[1.0, 1.0], hspace=0.0,
                 )
-            else:
-                axTop.tick_params(labelleft=False)
-                axBot.tick_params(labelleft=False)
+                axTop = fig.add_subplot(inner[0])
+                axBot = fig.add_subplot(inner[1], sharex=axTop)
 
-            if r == nRows - 1:
-                axBot.set_xlabel("Channel", fontsize=6.5)
+                predItem = entry["preds"][modelName]
+                probs, thr = predItem[0], float(predItem[1])
+                if len(predItem) == 3 and predItem[2] is not None:
+                    predCh = np.asarray(predItem[2], dtype=float)
+                else:
+                    predCh, _ = extractPeaksFromProbabilities(probs, probThreshold=thr)
 
-    legendHandles = [
-        Line2D([0], [0], color="steelblue", lw=1.1, label="P(peak)"),
-        Line2D([0], [0], color="0.5", ls=":", lw=0.8, label="Threshold"),
-        Line2D([0], [0], color="mediumseagreen", marker="o", ms=4, lw=1.1, label="TP"),
-        Line2D([0], [0], color="darkorange", ls="--", marker="v", ms=4, lw=1.1, label="FN"),
-        Line2D([0], [0], color="crimson", ls="--", marker="x", ms=4.5, lw=1.1, label="FP"),
-    ]
-    fig.legend(handles=legendHandles, loc="lower center", bbox_to_anchor=(0.54, 0.005),
-               ncol=5, frameon=False, fontsize=7.5)
+                match = matchPeaks(predCh, trueCh, trueFwhm)
+                matchedPred = set(match["matchedPredIdx"].tolist())
+                matchedTrue = set(match["matchedTrueIdx"].tolist())
+                tpPredCh = predCh[sorted(matchedPred)]
+                tpTrueCh = trueCh[sorted(matchedTrue)]
+                fpCh = predCh[[j for j in range(predCh.size) if j not in matchedPred]]
+                fnCh = trueCh[[j for j in range(trueCh.size) if j not in matchedTrue]]
+                mae = float(np.mean(np.abs(match["positionErrors"]))) if match["positionErrors"].size else np.nan
 
-    if savePath is not None:
-        fig.savefig(savePath, bbox_inches="tight")
-        print(f"Saved ultimate grid -> {savePath}")
-    plt.show()
+                # --- Top panel: spectrum + projected peaks ---
+                axTop.plot(counts, "k", lw=0.9, zorder=1)
+                axTop.set_yscale("log")
+                axTop.set_ylim(0.5, yMax)
+                if tpPredCh.size > 0:
+                    axTop.scatter(tpPredCh, _yOnCurve(tpPredCh), marker="o", s=18,
+                                  color="mediumseagreen", edgecolor="darkgreen", lw=0.5, zorder=4)
+                if fnCh.size > 0:
+                    axTop.scatter(fnCh, _yOnCurve(fnCh) * 1.7, marker="v", s=20,
+                                  color="darkorange", edgecolor="none", zorder=5)
+                if fpCh.size > 0:
+                    axTop.scatter(fpCh, _yOnCurve(fpCh) * 1.7, marker="x", s=22, lw=1.3,
+                                  color="crimson", zorder=6)
+
+                axTop.text(
+                    0.97, 0.90, f"TP={match['tp']}  FP={fpCh.size}  FN={fnCh.size}\nMAE={mae:.1f} ch",
+                    transform=axTop.transAxes, ha="right", va="top", fontsize=7.5,
+                    bbox=dict(boxstyle="round,pad=0.22", fc="white", ec="0.75", alpha=0.9),
+                )
+                axTop.tick_params(bottom=False, labelbottom=False, labelsize=8)
+                if r == 0:
+                    axTop.set_title(modelName, fontsize=11, fontweight="bold", pad=8)
+
+                # --- Bottom panel: P(peak) + threshold + TP/FN/FP lines ---
+                axBot.plot(probs, color="steelblue", lw=1.1, zorder=2)
+                axBot.axhline(thr, color="0.4", ls=":", lw=0.9)
+                if tpTrueCh.size > 0:
+                    axBot.vlines(tpTrueCh, 0.0, 1.0, colors="mediumseagreen", alpha=0.8, lw=1.2, zorder=1)
+                if fnCh.size > 0:
+                    axBot.vlines(fnCh, 0.0, 1.0, colors="darkorange", ls="--", alpha=0.9, lw=1.25, zorder=3)
+                if fpCh.size > 0:
+                    axBot.vlines(fpCh, 0.0, 1.0, colors="crimson", ls="--", alpha=0.8, lw=1.2, zorder=4)
+
+                axBot.set_ylim(-0.04, 1.12)
+                axBot.set_xlim(*xlim)
+                axBot.xaxis.set_major_formatter(kFmt)
+                axBot.tick_params(labelsize=8)
+
+                if c == 0:
+                    axTop.set_ylabel("Counts", fontsize=8.5)
+                    axBot.set_ylabel("P(peak)", fontsize=8.5)
+                    # Centered vertically across the paired top+bottom box
+                    axTop.text(
+                        -0.28, 0.0, entry["rowLabel"], transform=axTop.transAxes,
+                        rotation=90, va="center", ha="center", fontsize=10, fontweight="bold",
+                    )
+                else:
+                    axTop.tick_params(labelleft=False)
+                    axBot.tick_params(labelleft=False)
+
+                if r == nRows - 1:
+                    axBot.set_xlabel("Channel", fontsize=8.5)
+
+        legendHandles = [
+            Line2D([0], [0], color="steelblue", lw=1.5, label="P(peak)"),
+            Line2D([0], [0], color="0.4", ls=":", lw=1.1, label="Threshold"),
+            Line2D([0], [0], color="mediumseagreen", marker="o", ms=5.5, lw=1.5, label="TP"),
+            Line2D([0], [0], color="darkorange", ls="--", marker="v", ms=5.5, lw=1.5, label="FN"),
+            Line2D([0], [0], color="crimson", ls="--", marker="x", ms=6, lw=1.5, label="FP"),
+        ]
+        fig.legend(handles=legendHandles, loc="lower center", bbox_to_anchor=(0.53, 0.01),
+                   ncol=5, frameon=False, fontsize=10)
+
+        if savePath is not None:
+            fig.savefig(savePath, dpi=300, bbox_inches="tight")
+            print(f"Saved ultimate grid -> {savePath}")
+        plt.show()
