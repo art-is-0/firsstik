@@ -28,7 +28,7 @@
     "maeChannels": 3.088793539937678,
     "seMaeChannels": 0.06569120454999348,
     "fitTimeSeconds": 0.0,
-    "inferMsPerSpectrum": 1.9318631080095656,
+    "inferMsPerSpectrum": 1.9981994698755443,
     "complexity": "4 hand-tuned parameters (non-learned)",
     "peakAp": 0.5773065636687337,
     "channelConfusionMatrix": [
@@ -73,7 +73,7 @@
     "maeChannels": 2.9587763922616555,
     "seMaeChannels": 0.07463588480619644,
     "fitTimeSeconds": NaN,
-    "inferMsPerSpectrum": 0.7156528839841485,
+    "inferMsPerSpectrum": 0.7432183320634067,
     "complexity": "37 linear weights (L2)",
     "peakAp": 0.45010821702886333,
     "channelConfusionMatrix": [
@@ -118,7 +118,7 @@
     "maeChannels": 2.4493530432906807,
     "seMaeChannels": 0.06345955947569888,
     "fitTimeSeconds": NaN,
-    "inferMsPerSpectrum": 0.727664148027543,
+    "inferMsPerSpectrum": 0.7354627719614655,
     "complexity": "150 trees (d=None, mf=0.6, leaf=5)",
     "peakAp": 0.7320193920258105,
     "channelConfusionMatrix": [
@@ -163,7 +163,7 @@
     "maeChannels": 2.273357623017071,
     "seMaeChannels": 0.05098238635113128,
     "fitTimeSeconds": NaN,
-    "inferMsPerSpectrum": 0.655186030024197,
+    "inferMsPerSpectrum": 0.6750390019733459,
     "complexity": "1D U-Net",
     "peakAp": 0.7778631114936359,
     "channelConfusionMatrix": [

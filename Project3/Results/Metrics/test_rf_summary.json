@@ -28,7 +28,7 @@
     "maeChannels": 3.088793539937678,
     "seMaeChannels": 0.06569120454999348,
     "fitTimeSeconds": 0.0,
-    "inferMsPerSpectrum": 1.9775127199827693,
+    "inferMsPerSpectrum": 1.8932231240905821,
     "complexity": "4 hand-tuned parameters (non-learned)",
     "peakAp": 0.5773065636687337,
     "channelConfusionMatrix": [
@@ -73,7 +73,7 @@
     "maeChannels": 2.4493530432906807,
     "seMaeChannels": 0.06345955947569888,
     "fitTimeSeconds": NaN,
-    "inferMsPerSpectrum": 0.7384453740087338,
+    "inferMsPerSpectrum": 0.7406252201180905,
     "complexity": "150 trees",
     "peakAp": 0.7320193920258105,
     "channelConfusionMatrix": [

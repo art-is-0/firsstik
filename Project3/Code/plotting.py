@@ -8,6 +8,8 @@ Single- and multi-model spectrum plotting utilities for all models.
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.lines import Line2D
+from matplotlib.gridspec import GridSpec, GridSpecFromSubplotSpec
+from matplotlib.ticker import FuncFormatter
 
 import plotParams
 from config import LABELS, SIGNIFICANCE
@@ -195,3 +197,256 @@ def plotSpectrumPrediction(
         spectrumIndex=spectrumIndex, savePath=savePath,
         printTable=kwargs.pop("printTable", True), **kwargs
     )
+
+
+def plotProjectedPeaksOnSpectrum(
+    counts,
+    predProbs,
+    probThreshold=0.5,
+    modelLabel="Model",
+    rawDataset=None,
+    spectrumIndex=0,
+    referenceChannels=None,
+    referenceKeV=None,
+    keVPerChannel=None,
+    predChOverride=None,
+    spectrumName=None,
+    singleCol=False,
+    showDeltas=True,
+    xlim=None,
+    savePath=None,
+):
+    """
+    Single-panel log-scale spectrum with predicted peaks projected directly
+    onto the counts curve (green circles = TP, red crosses = FP, orange
+    triangles = FN).
+
+    LLM-assisted
+    ------------
+    Tool: Gemini (December 2026)
+    Role: Single-panel spectrum projection plotter for both simulated and real
+        measured OSCAR spectra.
+    """
+    counts = np.asarray(counts, dtype=float)
+    if predChOverride is not None:
+        predCh = np.asarray(predChOverride, dtype=float)
+    else:
+        predCh, _ = extractPeaksFromProbabilities(predProbs, probThreshold=float(probThreshold))
+
+    if rawDataset is not None:
+        vis = getVisiblePeaks(
+            rawDataset, spectrumIndex,
+            minSignificance=float(SIGNIFICANCE), allowedPeakTypes=LABELS,
+        )
+        trueCh, trueFwhm = vis["channel"], vis["fwhmChannels"]
+        badge = spectrumName or f"Spectrum #{spectrumIndex} ({modelLabel})"
+    else:
+        trueCh = np.asarray(referenceChannels, dtype=float) if referenceChannels is not None else np.array([])
+        if trueCh.size > 0 and referenceKeV is not None and keVPerChannel is not None:
+            from detector import LaBr3Detector
+            trueFwhm = LaBr3Detector().fwhm(np.asarray(referenceKeV, dtype=float)) / float(keVPerChannel)
+        else:
+            trueFwhm = np.full(trueCh.size, 15.0)
+        badge = spectrumName or modelLabel
+
+    def _yOnCurve(channels):
+        idx = np.clip(np.rint(channels).astype(int), 0, counts.size - 1)
+        return np.maximum(counts[idx], 1.0)
+
+    width = plotParams.COL_WIDTH if singleCol else plotParams.FULL_WIDTH
+    height = 2.4 if singleCol else 2.8
+    fig, ax = plt.subplots(figsize=(width, height))
+
+    ax.plot(counts, "k", lw=0.7, zorder=1)
+    ax.set_yscale("log")
+    ax.set_ylabel("Counts")
+    ax.set_xlabel("Channel")
+
+    if trueCh.size > 0:
+        match = matchPeaks(predCh, trueCh, trueFwhm)
+        matchedPred = set(match["matchedPredIdx"].tolist())
+        matchedTrue = set(match["matchedTrueIdx"].tolist())
+        tpPredCh = predCh[sorted(matchedPred)]
+        fpCh = predCh[[j for j in range(predCh.size) if j not in matchedPred]]
+        fnCh = trueCh[[j for j in range(trueCh.size) if j not in matchedTrue]]
+
+        if tpPredCh.size > 0:
+            yTp = _yOnCurve(tpPredCh)
+            ax.vlines(tpPredCh, 0.5, yTp, colors="mediumseagreen", alpha=0.25, lw=0.8, zorder=2)
+            ax.scatter(tpPredCh, yTp, marker="o", s=18, color="mediumseagreen",
+                       edgecolor="darkgreen", lw=0.5, label=f"TP ({tpPredCh.size})", zorder=4)
+        if fnCh.size > 0:
+            yFn = _yOnCurve(fnCh)
+            ax.vlines(fnCh, 0.5, yFn, colors="darkorange", ls=":", alpha=0.4, lw=0.9, zorder=2)
+            ax.scatter(fnCh, yFn * 1.45, marker="v", s=22, color="darkorange",
+                       label=f"FN ({fnCh.size})", zorder=5)
+        if fpCh.size > 0:
+            yFp = _yOnCurve(fpCh)
+            ax.vlines(fpCh, 0.5, yFp, colors="crimson", ls="--", alpha=0.35, lw=0.9, zorder=2)
+            ax.scatter(fpCh, yFp * 1.45, marker="x", s=26, lw=1.3, color="crimson",
+                       label=f"FP ({fpCh.size})", zorder=6)
+
+        if showDeltas:
+            for tIdx, pIdx, err in zip(match["matchedTrueIdx"], match["matchedPredIdx"], match["positionErrors"]):
+                pCh = float(predCh[pIdx])
+                yVal = float(_yOnCurve([pCh])[0])
+                ax.text(pCh, yVal * 1.8, f"{err:+.1f}", ha="center", va="bottom",
+                        fontsize=6, color="darkgreen")
+    else:
+        yPred = _yOnCurve(predCh)
+        ax.scatter(predCh, yPred, marker="o", s=18, color="steelblue",
+                   label=f"Detected ({predCh.size})", zorder=4)
+
+    ax.set_ylim(0.5, counts.max() * (6.0 if showDeltas else 2.5))
+    if xlim is not None:
+        ax.set_xlim(*xlim)
+
+    ax.text(
+        0.98, 0.92, badge, transform=ax.transAxes, ha="right", va="top", fontsize=7.5,
+        bbox=dict(boxstyle="round,pad=0.25", fc="white", ec="0.75", alpha=0.85),
+    )
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=3, frameon=False, fontsize=7.5)
+
+    if savePath is not None:
+        fig.savefig(savePath, bbox_inches="tight")
+        print(f"Saved projected spectrum -> {savePath}")
+    plt.show()
+
+
+def plotUltimateComparisonGrid(
+    spectrumEntries,
+    modelOrder=("scipy.find_peaks", "Logistic Regression", "Random Forest", "1D U-Net"),
+    savePath=None,
+):
+    """
+    Full-page Appendix comparison grid:
+      - Columns = 4 models
+      - Rows    = spectra (recommended: 3 spectra per A4 page)
+      - Each cell = stacked [top: spectrum + projected peaks | bottom: P(peak)]
+
+    Parameters
+    ----------
+    spectrumEntries : list of dicts, each with:
+        - "rowLabel": str (e.g. "Test #0" or "27Al (det 0)")
+        - "counts": 1D array (8192,)
+        - "trueCh": 1D array of true/reference peak channels
+        - "trueFwhm": 1D array of FWHM in channels
+        - "xlim": optional (xmin, xmax) tuple
+        - "preds": dict[modelName -> (probs, thr) or (probs, thr, predChOverride)]
+
+    LLM-assisted
+    ------------
+    Tool: Gemini (December 2026)
+    Role: Full-page 4-column multi-spectrum Appendix comparison grid combining
+        projected spectrum peaks (top) and probability curves (bottom).
+    """
+    nRows = len(spectrumEntries)
+    nCols = len(modelOrder)
+
+    fig = plt.figure(figsize=(plotParams.FULL_WIDTH, min(9.8, 3.15 * nRows)), layout=None)
+    outer = GridSpec(nRows, nCols, figure=fig, hspace=0.22, wspace=0.07,
+                     left=0.09, right=0.99, top=0.94, bottom=0.07)
+    kFmt = FuncFormatter(lambda x, _: f"{int(x/1000)}k" if x >= 1000 else f"{int(x)}")
+
+    for r, entry in enumerate(spectrumEntries):
+        counts = np.asarray(entry["counts"], dtype=float)
+        trueCh = np.asarray(entry["trueCh"], dtype=float)
+        trueFwhm = np.asarray(entry["trueFwhm"], dtype=float)
+        xlim = entry.get("xlim", (0, counts.size))
+        yMax = max(counts.max() * 3.0, 10.0)
+
+        def _yOnCurve(chArr):
+            idx = np.clip(np.rint(chArr).astype(int), 0, counts.size - 1)
+            return np.maximum(counts[idx], 1.0)
+
+        for c, modelName in enumerate(modelOrder):
+            inner = GridSpecFromSubplotSpec(
+                2, 1, subplot_spec=outer[r, c],
+                height_ratios=[1.12, 0.92], hspace=0.06,
+            )
+            axTop = fig.add_subplot(inner[0])
+            axBot = fig.add_subplot(inner[1], sharex=axTop)
+
+            predItem = entry["preds"][modelName]
+            probs, thr = predItem[0], float(predItem[1])
+            if len(predItem) == 3 and predItem[2] is not None:
+                predCh = np.asarray(predItem[2], dtype=float)
+            else:
+                predCh, _ = extractPeaksFromProbabilities(probs, probThreshold=thr)
+
+            match = matchPeaks(predCh, trueCh, trueFwhm)
+            matchedPred = set(match["matchedPredIdx"].tolist())
+            matchedTrue = set(match["matchedTrueIdx"].tolist())
+            tpPredCh = predCh[sorted(matchedPred)]
+            tpTrueCh = trueCh[sorted(matchedTrue)]
+            fpCh = predCh[[j for j in range(predCh.size) if j not in matchedPred]]
+            fnCh = trueCh[[j for j in range(trueCh.size) if j not in matchedTrue]]
+            mae = float(np.mean(np.abs(match["positionErrors"]))) if match["positionErrors"].size else np.nan
+
+            # --- Top mini-panel: spectrum + projected peak markers ---
+            axTop.plot(counts, "k", lw=0.55, zorder=1)
+            axTop.set_yscale("log")
+            axTop.set_ylim(0.5, yMax)
+            if tpPredCh.size > 0:
+                axTop.scatter(tpPredCh, _yOnCurve(tpPredCh), marker="o", s=9,
+                              color="mediumseagreen", edgecolor="darkgreen", lw=0.35, zorder=4)
+            if fnCh.size > 0:
+                axTop.scatter(fnCh, _yOnCurve(fnCh) * 1.6, marker="v", s=10,
+                              color="darkorange", edgecolor="none", zorder=5)
+            if fpCh.size > 0:
+                axTop.scatter(fpCh, _yOnCurve(fpCh) * 1.6, marker="x", s=12, lw=0.9,
+                              color="crimson", zorder=6)
+
+            axTop.text(
+                0.97, 0.92, f"TP={match['tp']} FP={fpCh.size} FN={fnCh.size}\nMAE={mae:.1f} ch",
+                transform=axTop.transAxes, ha="right", va="top", fontsize=5.3,
+                bbox=dict(boxstyle="round,pad=0.18", fc="white", ec="0.8", alpha=0.85),
+            )
+            axTop.tick_params(labelbottom=False, labelsize=6)
+            if r == 0:
+                axTop.set_title(modelName, fontsize=8, fontweight="bold", pad=5)
+
+            # --- Bottom mini-panel: P(peak) + threshold + TP/FN/FP lines ---
+            axBot.plot(probs, color="steelblue", lw=0.7, zorder=2)
+            axBot.axhline(thr, color="0.5", ls=":", lw=0.6)
+            if tpTrueCh.size > 0:
+                axBot.vlines(tpTrueCh, 0.0, 1.0, colors="mediumseagreen", alpha=0.55, lw=0.75, zorder=1)
+            if fnCh.size > 0:
+                axBot.vlines(fnCh, 0.0, 1.0, colors="darkorange", ls="--", alpha=0.8, lw=0.8, zorder=3)
+            if fpCh.size > 0:
+                axBot.vlines(fpCh, 0.0, 1.0, colors="crimson", ls="--", alpha=0.65, lw=0.75, zorder=4)
+
+            axBot.set_ylim(-0.04, 1.12)
+            axBot.set_xlim(*xlim)
+            axBot.xaxis.set_major_formatter(kFmt)
+            axBot.tick_params(labelsize=6)
+
+            # Clean left-only y-labels and row title
+            if c == 0:
+                axTop.set_ylabel("Counts", fontsize=6.5)
+                axBot.set_ylabel("P(peak)", fontsize=6.5)
+                axTop.text(
+                    -0.38, -0.05, entry["rowLabel"], transform=axTop.transAxes,
+                    rotation=90, va="center", ha="center", fontsize=7.5, fontweight="bold",
+                )
+            else:
+                axTop.tick_params(labelleft=False)
+                axBot.tick_params(labelleft=False)
+
+            if r == nRows - 1:
+                axBot.set_xlabel("Channel", fontsize=6.5)
+
+    legendHandles = [
+        Line2D([0], [0], color="steelblue", lw=1.1, label="P(peak)"),
+        Line2D([0], [0], color="0.5", ls=":", lw=0.8, label="Threshold"),
+        Line2D([0], [0], color="mediumseagreen", marker="o", ms=4, lw=1.1, label="TP"),
+        Line2D([0], [0], color="darkorange", ls="--", marker="v", ms=4, lw=1.1, label="FN"),
+        Line2D([0], [0], color="crimson", ls="--", marker="x", ms=4.5, lw=1.1, label="FP"),
+    ]
+    fig.legend(handles=legendHandles, loc="lower center", bbox_to_anchor=(0.54, 0.005),
+               ncol=5, frameon=False, fontsize=7.5)
+
+    if savePath is not None:
+        fig.savefig(savePath, bbox_inches="tight")
+        print(f"Saved ultimate grid -> {savePath}")
+    plt.show()
