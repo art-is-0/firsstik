@@ -131,6 +131,7 @@ in `data/measured/`. `extract_backgrounds.py` expects the calibrated histogram `
 - The background shape comes from one measured run (28Si), with random variations. Other reactions
   have different backgrounds, mostly at high energy; this is covered only by the randomisation.
 - The La-138 beta shelf (789–1044 keV) is not included.
+- Simulated spectra end at 8-16 MeV
 
 ## Reproducibility
 

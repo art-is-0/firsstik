@@ -8,7 +8,7 @@ import numpy as np
 from config import ALLOWED_PEAK_TYPES, DATASETS_DIR, MIN_SIGNIFICANCE, SIMULATOR_DIR
 
 
-def loadSimulatedSplit(splitName, datasetsDir=DATASETS_DIR, maxSpectra=None):
+def loadSimulatedSplit(splitName, datasetsDir=DATASETS_DIR, simulatorDir = SIMULATOR_DIR, maxSpectra=None):
     """
     Load a dataset split written by oscarSimulator/simulate.py.
     
@@ -33,11 +33,11 @@ def loadSimulatedSplit(splitName, datasetsDir=DATASETS_DIR, maxSpectra=None):
     Role: Adjusted function to match oscarSimulator/simulate.py's .npz scheme.
     Modifications: Verified keys against the regenerated .npz files.
     """
-    npzPath = Path(DATASETS_DIR) / f"{splitName}.npz"
+    npzPath = Path(datasetsDir) / f"{splitName}.npz"
     if not npzPath.exists():
         raise FileNotFoundError(
             f"Dataset not found at {npzPath}. "
-            f"Check seed folder or run `python simulate.py` inside {SIMULATOR_DIR}."
+            f"Check seed folder or run `python simulate.py` inside {simulatorDir}."
         )
     with np.load(npzPath, allow_pickle=False) as raw:
         dataset = {key: raw[key] for key in raw.files}

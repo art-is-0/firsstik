@@ -34,6 +34,10 @@ from data_reader import readSpectraPerDetector, MEASURED_DIR
 from background_estimation import snipBackground
 from detector import LaBr3Detector
 
+# Code/ must be on the path: the shared data/ and models/ packages and config.py live there
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from data.datasets import loadSimulatedSplit, getVisiblePeaks
+
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -59,8 +63,45 @@ def gaus( x, k, mu, sigma) -> np.ndarray:
 
 
 
-def readSpectraWithBackground(rootPath, histogramName, fwhmFactor=1.5, smoothSigma=5.0,
-                              useLogLogSqrt=False, verbose=True):
+
+def prepareSimulatedSpectrum(data, spectrumIndex, minSignificance=7, allowedPeakTypes=(0, 1, 2)):
+    """Give one simulated spectrum the same form as a measured file with a single detector.
+
+    Each simulated spectrum has its own calibration E(c) = keVOffset + keVPerChannel*c
+    + keVPerChannel2*c^2 (same convention as channelEdgesInKeV in oscarSimulator/spectrum_parts.py),
+    so the energy axis is built per spectrum, at the channel centres c = j + 0.5.
+
+    data: dict from loadSimulatedSplit
+    spectrumIndex: which spectrum (row) to take
+    minSignificance, allowedPeakTypes: which true peaks to return; the defaults are the ones the
+        models are scored on (significance > 7, full-energy + single/double escape)
+
+    returns:
+        binCentres: (channels,) energy at each channel centre, keV
+        counts: (1, channels) counts of this spectrum, 2D like a file with one detector
+        truePeaks: dict from getVisiblePeaks (keVEnergy, channel, fwhmChannels, significance, ...)
+
+    LLM-assisted
+    ------------
+    Tool: Claude (Claude Code, Opus 5.5, December 2026)
+    Level: 2 (Snippet)
+    Role: wrote the function at the author's request, using the author's calibration formula.
+    Modifications: none yet. Checked that labelChannel maps to labelKeVEnergy with this calibration.
+    """
+    counts = data["counts"][spectrumIndex:spectrumIndex + 1]   # slice keeps it 2D: (1, channels)
+
+    channelCentres = np.arange(counts.shape[1]) + 0.5
+    binCentres = (data["keVOffset"][spectrumIndex]
+                  + data["keVPerChannel"][spectrumIndex] * channelCentres
+                  + data["keVPerChannel2"][spectrumIndex] * channelCentres**2)
+
+    truePeaks = getVisiblePeaks(data, spectrumIndex,
+                                minSignificance=minSignificance, allowedPeakTypes=allowedPeakTypes)
+    return binCentres, counts, truePeaks
+
+
+def readSpectraWithBackground(binCentres,counts,  fwhmFactor=1.5, smoothSigma=5.0,
+                              useLogLogSqrt=False):
     """Read every detector's spectrum from an OSCAR .root file and estimate its SNIP background.
 
     Same steps as main() in oscarSimulator/extract_backgrounds.py, but as a function that returns
@@ -70,8 +111,8 @@ def readSpectraWithBackground(rootPath, histogramName, fwhmFactor=1.5, smoothSig
         3. smooth each spectrum with a Gaussian of smoothSigma bins (0 = no smoothing)
         4. run snipBackground on each smoothed spectrum
 
-    rootPath: path to the .root file, e.g. MEASURED_DIR / "27Al_cal2.root"
-    histogramName: "energy_cal_labr" (28Si, 1 keV bins) or "h_LaBr3_energy" (27Al, 106Pd, 2 keV bins)
+    
+    inputs: 
     smoothSigma: in BINS, so it is 5 keV for 1 keV bins but 10 keV for 2 keV bins.
 
     returns:
@@ -87,8 +128,7 @@ def readSpectraWithBackground(rootPath, histogramName, fwhmFactor=1.5, smoothSig
     the argparse arguments with keyword parameters.
     Modifications: none yet.
     """
-    binCentres, counts, axisTitle = readSpectraPerDetector(rootPath, histogramName)
-
+    
     binWidth = binCentres[1] - binCentres[0]
     keVFWHM = LaBr3Detector().fwhm(binCentres)
     halfWindow = np.maximum(np.rint(fwhmFactor * keVFWHM / binWidth).astype(int), 3)
@@ -97,12 +137,6 @@ def readSpectraWithBackground(rootPath, histogramName, fwhmFactor=1.5, smoothSig
     background = np.array([
         snipBackground(spectrum, halfWindow, useLogLogSqrt=useLogLogSqrt) for spectrum in smoothedCounts
     ])
-
-    if verbose:
-        print(f"Read '{histogramName}': {counts.shape[0]} detectors x {counts.shape[1]} bins "
-              f"of {binWidth:g} (x axis: {axisTitle!r})")
-        print(f"SNIP half-window {fwhmFactor} x FWHM(E): {halfWindow[0]} to {halfWindow[-1]} bins")
-
     return binCentres, counts, background
 
 def makeSnipPlusLinearModel(backgroundInWindow, keVReference):
@@ -261,7 +295,7 @@ def fitResultsToDataFrame(results, keVReferences, binWidth):
 
 def plotFitResults(results, keVReferences, fitRanges, binCentres, counts, background, targetName=None,
                    showReference=True, logScale=True, numberOfColumns=4, title="", outputPath=None,
-                   selectedFits=None, showUnselected=True):
+                   selectedFits=None, showUnselected=True, figure=None, axes=None):
     """One large figure with a panel per detector: spectrum, SNIP background and every fit.
 
     Per fitted peak (one colour per peak, the same in all panels):
@@ -283,6 +317,12 @@ def plotFitResults(results, keVReferences, fitRanges, binCentres, counts, backgr
         None (default) draws every fit.
     showUnselected: with selectedFits, draw the other fits as thin light-grey curves without a
         label (True) or leave them out (False). Reference lines are drawn either way.
+    figure, axes: optional, to draw into your own figure instead of a new one (e.g. measured and
+        simulated side by side). axes is one Axes (one detector) or an array/list of Axes with at
+        least one per detector; detector i is drawn in the i-th Axes (flattened), extra Axes are left
+        untouched. figure defaults to the figure of the first Axes. With your own axes nothing is
+        saved unless outputPath is given, and the common x/y labels and title are only set if you
+        pass a title.
     returns: the matplotlib Figure
 
     LLM-assisted
@@ -290,12 +330,22 @@ def plotFitResults(results, keVReferences, fitRanges, binCentres, counts, backgr
     Tool: Claude (Claude Code, Opus 5.5, December 2026)
     Level: 4 (Substantial)
     Role: wrote the whole function on request, for visual inspection of the fits.
-    Modifications: none yet.
+    Modifications: none yet. Later (Claude, at the author's request): optional figure/axes to draw
+    into existing axes.
     """
     numberOfDetectors = counts.shape[0]
-    numberOfRows = int(np.ceil(numberOfDetectors / numberOfColumns))
-    figure, axesGrid = plt.subplots(numberOfRows, numberOfColumns, squeeze=False, layout="constrained",
-                                    figsize=(6.5 * numberOfColumns, 3.8 * numberOfRows))
+    usingOwnAxes = axes is not None
+    if usingOwnAxes:
+        axesGrid = np.atleast_1d(np.asarray(axes, dtype=object)).ravel()[:numberOfDetectors]
+        if axesGrid.size < numberOfDetectors:
+            raise ValueError(f"Got {axesGrid.size} axes for {numberOfDetectors} detectors; "
+                             "pass at least one Axes per detector")
+        if figure is None:
+            figure = axesGrid[0].figure
+    else:
+        numberOfRows = int(np.ceil(numberOfDetectors / numberOfColumns))
+        figure, axesGrid = plt.subplots(numberOfRows, numberOfColumns, squeeze=False, layout="constrained",
+                                        figsize=(6.5 * numberOfColumns, 3.8 * numberOfRows))
 
     keVLow = min(low for low, _ in fitRanges)
     keVHigh = max(high for _, high in fitRanges)
@@ -376,11 +426,14 @@ def plotFitResults(results, keVReferences, fitRanges, binCentres, counts, backgr
         else:
             axes.set_ylim(0, maxShown * 1.6)
 
-    figure.supxlabel("energy [keV]")
-    figure.supylabel("counts per bin")
+    if not usingOwnAxes or title:
+        figure.supxlabel("energy [keV]")
+        figure.supylabel("counts per bin")
     if title:
         figure.suptitle(title)
 
+    if outputPath is None and usingOwnAxes:
+        outputPath = False   # the caller saves their own figure
     if outputPath is None:
         FIT_FIGURE_DIR.mkdir(exist_ok=True)
         outputPath = FIT_FIGURE_DIR / f"{targetName}fit_inspection.png"
@@ -403,3 +456,190 @@ def makeFitRanges(keVEnergies,fwhmFactor=2):
 
 
 
+
+def prepareMeasuredForModels(binCentres, counts):
+    """
+    Converts measured data to readable format for the MLs, cutting of bins and counts above 16 MeV
+    Params:
+        binCentres: all bin centres from a measured spectra
+        counts: all counts --:--
+    Returns:
+        slicedCounts_3D: Sliced bin centres for kept detectors
+        keptDetectors: Id of detectors that were not empty
+        keVOffset: The offset of each spectra
+        keVPerChannel: Binning of the channels in keV
+    
+    """
+    #slicing to give unet the shape it wants. includes first 0-16 MeV
+    slicedBinCentres = binCentres[:8192] 
+    slicedCounts= counts[:, :8192]
+    #removing empty detectors
+    totals = slicedCounts.sum(axis =1)
+    mask = totals > 0
+    slicedCounts = slicedCounts[mask]
+    keptDetectors = np.flatnonzero(mask)
+
+    #converting channel number back to energy using E(channel) = A + w * channel
+    keVPerChannel = slicedBinCentres[1] - slicedBinCentres[0]
+    #correcting for 0.5 offset
+    keVOffset = slicedBinCentres[0] - keVPerChannel * 0.5
+    # LLM (Claude): replaced the keVEnergy line with returning A and binWidth, since the channels
+    # come from the models later (keV = A + binWidth * channel); checked 506.5 -> binCentres[506].
+    slicedCounts_3D = slicedCounts[:, np.newaxis, :].astype(np.float32) # output shape (nSpectra, 1, 8192) ready for use with float32 for pytorch
+    return slicedCounts_3D, keptDetectors, keVOffset, keVPerChannel
+
+
+
+
+
+class SpectrumFits:
+    """Spectra, their SNIP background and the Gaussian fits to them, kept together.
+
+    A thin wrapper around the functions above: it stores the arrays that always travel together
+    (binCentres, counts, background, keVReferences, fitRanges, results) and passes them on, so
+    the functions are still usable on their own and the existing notebook cells keep working.
+
+    One object holds spectra that share one energy axis:
+        - measured: all detectors of one .root file (SpectrumFits.fromRootFile)
+        - simulated: one spectrum, since every simulated spectrum has its own calibration
+          (SpectrumFits.fromSimulated)
+
+    Typical use:
+        measured = SpectrumFits.fromRootFile(path, "h_LaBr3_energy", name="27Al measured")
+        measured.fit(keVReferences)                  # fit windows from makeFitRanges
+        table = measured.toDataFrame()
+        measured.plot(axes=someAxes)
+
+        simulated = SpectrumFits.fromSimulated(data, 3)
+        simulated.fit()                              # default: its true peak energies
+        table = simulated.toDataFrame()              # also has keVTrue, keVResidual, pull, ...
+
+    Attributes:
+        binCentres: (channels,) energy at each bin centre, keV
+        counts: (spectra, channels) counts
+        background: (spectra, channels) SNIP background
+        name: free text, used in tables and titles
+        truePeaks: dict from getVisiblePeaks for simulated spectra, None for measured
+        spectrumIds: (spectra,) what each row is: measured detector numbers, or the simulated
+            spectrum index
+        keVReferences, fitRanges, results: set by fit(); None before
+
+    LLM-assisted
+    ------------
+    Tool: Claude (Claude Code, Opus 5.5, December 2026)
+    Level: 3 (Skeleton)
+    Role: wrote the class at the author's request as a thin wrapper around the author's functions
+    (and the LLM-assisted ones above); no fitting or plotting logic is new.
+    Modifications: none yet. Tested that the 27Al fit results are identical to calling the
+    functions directly.
+    """
+
+    def __init__(self, binCentres, counts, background=None, name="", truePeaks=None, spectrumIds=None,
+                 **backgroundKwargs):
+        """binCentres, counts: as for readSpectraWithBackground; counts may be 1D (one spectrum).
+        background: give it if already computed; otherwise SNIP is run here with backgroundKwargs
+            (fwhmFactor, smoothSigma, useLogLogSqrt)."""
+        self.binCentres = np.asarray(binCentres, dtype=float)
+        self.counts = np.atleast_2d(counts)
+        if background is None:
+            _, _, background = readSpectraWithBackground(self.binCentres, self.counts, **backgroundKwargs)
+        self.background = np.atleast_2d(background)
+        self.name = name
+        self.truePeaks = truePeaks
+        self.spectrumIds = (np.arange(self.counts.shape[0]) if spectrumIds is None
+                            else np.atleast_1d(spectrumIds))
+        self.keVReferences = None
+        self.fitRanges = None
+        self.results = None
+        self._fittedTruePeaks = False
+
+    @classmethod
+    def fromRootFile(cls, rootPath, histogramName, name="", **backgroundKwargs):
+        """All detectors of a measured OSCAR .root file (empty detectors included, as in the file)."""
+        binCentres, counts, _ = readSpectraPerDetector(rootPath, histogramName)
+        return cls(binCentres, counts, name=name or Path(rootPath).stem, **backgroundKwargs)
+
+    @classmethod
+    def fromSimulated(cls, data, spectrumIndex, name="", minSignificance=7, allowedPeakTypes=(0, 1, 2),
+                      **backgroundKwargs):
+        """One simulated spectrum (data from loadSimulatedSplit), with its true peaks."""
+        binCentres, counts, truePeaks = prepareSimulatedSpectrum(
+            data, spectrumIndex, minSignificance=minSignificance, allowedPeakTypes=allowedPeakTypes)
+        return cls(binCentres, counts, name=name or f"simulated #{spectrumIndex}", truePeaks=truePeaks,
+                   spectrumIds=[spectrumIndex], **backgroundKwargs)
+
+    @property
+    def binWidth(self):
+        """Width of the first bin, keV (all bins for measured data; approximately for simulated)."""
+        return self.binCentres[1] - self.binCentres[0]
+
+    def selectSpectra(self, rows):
+        """A new SpectrumFits with only the given rows (e.g. one measured detector: [5]).
+        The background is copied, not recomputed; fits are not copied."""
+        rows = np.atleast_1d(rows)
+        return SpectrumFits(self.binCentres, self.counts[rows], background=self.background[rows],
+                            name=self.name, truePeaks=self.truePeaks, spectrumIds=self.spectrumIds[rows])
+
+    def fit(self, keVReferences=None, fitRanges=None, fwhmFactor=2):
+        """Fit every spectrum with fitGaussians and store the results (also returned).
+
+        keVReferences: peak energies to fit; default for simulated spectra: the true energies
+        fitRanges: (peaks, 2) windows; default makeFitRanges(keVReferences, fwhmFactor)
+        """
+        if keVReferences is None:
+            if self.truePeaks is None:
+                raise ValueError("Give keVReferences (only simulated spectra have true peaks to default to)")
+            keVReferences = self.truePeaks["keVEnergy"]
+            self._fittedTruePeaks = True
+        else:
+            self._fittedTruePeaks = False
+        self.keVReferences = keVReferences
+        self.fitRanges = makeFitRanges(keVReferences, fwhmFactor) if fitRanges is None else fitRanges
+        self.results = fitGaussians(self.fitRanges, self.keVReferences, self.binCentres, self.counts,
+                                    self.background)
+        return self.results
+
+    def _requireFit(self):
+        if self.results is None:
+            raise RuntimeError("No fits yet; call .fit(...) first")
+
+    def toDataFrame(self):
+        """fitResultsToDataFrame, plus name and spectrumId columns.
+
+        If the fit used the true peaks (simulated, fit() without keVReferences), also keVTrue,
+        significance, peakType, keVResidual and pull = keVResidual / keVMeanErr.
+        """
+        self._requireFit()
+        table = fitResultsToDataFrame(self.results, self.keVReferences, self.binWidth)
+        if table.empty:
+            return table
+        table.insert(0, "name", self.name)
+        table.insert(1, "spectrumId", self.spectrumIds[table["detector"].astype(int)])
+        if self._fittedTruePeaks:
+            # peakIndex is the position in keVReferences, which here is truePeaks["keVEnergy"]
+            peakIndex = table["peakIndex"].astype(int)
+            table["keVTrue"] = self.truePeaks["keVEnergy"][peakIndex]
+            table["significance"] = self.truePeaks["significance"][peakIndex]
+            table["peakType"] = self.truePeaks["peakType"][peakIndex]
+            table["keVResidual"] = table["keVMean"] - table["keVTrue"]
+            table["pull"] = table["keVResidual"] / table["keVMeanErr"]
+        return table
+
+    def plot(self, **plotKwargs):
+        """plotFitResults with the stored arrays; plotKwargs are passed on (axes, selectedFits,
+        showReference, title, outputPath, ...). Returns the Figure."""
+        self._requireFit()
+        plotKwargs.setdefault("title", "" if "axes" in plotKwargs else self.name)
+        return plotFitResults(self.results, self.keVReferences, self.fitRanges, self.binCentres,
+                              self.counts, self.background, **plotKwargs)
+
+    def forModels(self):
+        """prepareMeasuredForModels on the stored spectra: (counts for the models, kept rows,
+        keVOffset, keVPerChannel). Kept rows index self.counts; self.spectrumIds[keptRows] gives the
+        detector numbers."""
+        return prepareMeasuredForModels(self.binCentres, self.counts)
+
+    def __repr__(self):
+        fitted = "not fitted" if self.results is None else f"{len(self.keVReferences)} peaks fitted"
+        return (f"SpectrumFits({self.name!r}: {self.counts.shape[0]} spectra x {self.counts.shape[1]} bins "
+                f"of {self.binWidth:g} keV, {fitted})")

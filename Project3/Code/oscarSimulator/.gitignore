@@ -1,8 +1,9 @@
 # Large measured data (keep locally, do not commit)
 data/measured/*.root
 
-# Simulated datasets can be regenerated with simulate.py
-data/datasets/
-
 # Python cache
 __pycache__/
+
+# Generated figures (made again by the scripts and notebooks); the TikZ source is kept
+figures/*
+!figures/*.tex
