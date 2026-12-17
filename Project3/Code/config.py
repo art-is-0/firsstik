@@ -12,6 +12,10 @@ SEED = 2026
 MIN_SIGNIFICANCE = 7.0
 SIGNIFICANCE = 7
 ALLOWED_PEAK_TYPES = (0, 1, 2)  # 0: fullEnergy, 1: singleEscape, 2: doubleEscape
+
+# MIN_SIGNIFICANCE = 15.0
+# SIGNIFICANCE = 15
+# ALLOWED_PEAK_TYPES = (0, 1, 2, 3, 4)  # 0: fullEnergy, 1: singleEscape, 2: doubleEscape
 LABELS = ALLOWED_PEAK_TYPES
 FBETA = 0.5     # Precision weighted 2x over recall
 BETA = FBETA

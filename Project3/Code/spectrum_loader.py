@@ -111,26 +111,46 @@ def load_dataset(labels=(0,1,2), significance=7, gaussian=True, upperClip=10):
             labelArray[rows, channels] = 1.0
 
         dataset = SpectrumDataset(countsArray, labelArray, weightsArray)
-        DATASETS[name] = DataLoader(dataset, batch_size=100, shuffle=True if name == 'training' else False)
+        DATASETS[name] = DataLoader(dataset, batch_size=100, shuffle=True ) #if name == 'training' else False
 
     return DATASETS['training'], DATASETS['validation'], DATASETS['test']
 
 
 if __name__ == '__main__':
-    trainDataloader, valDataloader, testDataloader = load_dataset([0, 1, 2], 7, True)
+    # trainDataloader, valDataloader, testDataloader = load_dataset([0, 1, 2], 20, True)
 
-    counts, labels, weights = next(iter(trainDataloader))
+    # counts, labels, weights = next(iter(valDataloader))
 
-    counts = counts[0].squeeze()
-    labels = labels[0].squeeze()
-    weights = weights[0].squeeze()
-    # print(labels.sum())
+    # counts = counts[0].squeeze()
+    # labels = labels[0].squeeze()
+    # weights = weights[0].squeeze()
+    # # print(labels.sum())
 
-    fig, (ax1, ax2, ax3) = plt.subplots(3, 1, figsize=(10,8))
-    ax1.plot(counts, 'k')
-    ax1.set_yscale('log')
-    # labels = np.nonzero(labels)
-    # plt.vlines(labels, counts.min(), counts.max(), linestyles='--', alpha=0.3, colors='green')
-    ax2.plot(labels)
-    ax3.plot(weights)
-    plt.show()
+    # fig, (ax1, ax2, ax3) = plt.subplots(3, 1, figsize=(10,8))
+    # ax1.plot(counts, 'k')
+    # ax1.set_yscale('log')
+    # # labels = np.nonzero(labels)
+    # ax1.vlines(np.isclose(labels, 1.0, 0.01), 1, counts.max(), linestyles='--', alpha=0.3, colors='green')
+    # ax2.plot(labels)
+    # ax3.plot(weights)
+    # plt.savefig(ROOT / 'Figures' / 'spectrum_test.pdf')
+    
+    
+    trainDataloader, valDataloader, testDataloader = load_dataset([0, 1, 2, 3, 4], 12, False)
+
+    fig, axes = plt.subplots(4, 1, figsize=(10,8))
+
+    for ax in axes:
+        counts, labels, weights = next(iter(valDataloader))
+
+        counts = counts[0].squeeze()
+        labels = labels[0].squeeze()
+        weights = weights[0].squeeze()
+        # print(labels.sum())
+
+
+        ax.plot(counts, 'k')
+        ax.set_yscale('log')
+        labels = np.nonzero(labels)
+        ax.vlines(labels, 1, counts.max(), linestyles='-', alpha=0.3, colors='green', linewidths=0.5)
+    plt.savefig(ROOT / 'Figures' / 'spectrum_test.pdf')
