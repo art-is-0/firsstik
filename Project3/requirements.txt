@@ -11,8 +11,14 @@ uncertainties >= 3.2.3
 ipykernel>=7.4.0
 seaborn
 
+# data tables, logistic regression and random forest
+pandas>=3.0.6
+scikit-learn>=1.9.1
+joblib>=1.6.0         # saving and loading the scikit-learn models
+
 # pytorch
 torch
+tqdm>=4.70.1          # progress bars in the U-Net training
 
 mlflow >= 3.18.1
 optuna >= 5.1.0
