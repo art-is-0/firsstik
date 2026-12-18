@@ -45,7 +45,7 @@ def comptonEdgeEnergy(keVPeakEnergy):
 
 def comptonContinuumShape(keVGrid, keVPeakEnergy, keVFWHM):
     """Klein-Nishina electron-energy shape for one full-energy peak, smeared by resolution.
-    keVGrid must be evenly spaced. Returns a shape that sums to 1 over the grid.
+    keVGrid must be evenly spaced. Returns a shape that sums to 1 over the grid. From W.R. Leo p 53 eq (2.103)
 
     To get expected counts, multiply by peak area (counts in gaussianPeak) x Compton-to-peak
     ratio (which we set ourselves).
