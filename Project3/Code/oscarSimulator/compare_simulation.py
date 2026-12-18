@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -45,7 +46,14 @@ import simulate as sim
 from data_reader import FIG_DIR, MEASURED_DIR
 from data.measured.target_information import TARGETS
 
-FONT_SCALE = 1.5  # text size relative to the matplotlib default (legend: relative to 7 pt)
+# LLM (Claude): shared figure style from Code/plotParams.py. Code/ goes at the END of the path, since
+# Code/data would otherwise hide oscarSimulator/data (needed for the import above).
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+import plotParams  # noqa: E402  (sets the rcParams on import)
+
+FONT_SCALE = 2  # all plotParams font sizes are multiplied by this in the comparison figures
+FONT_SIZE_KEYS = ["font.size", "axes.labelsize", "axes.titlesize", "figure.titlesize",
+                  "xtick.labelsize", "ytick.labelsize", "legend.fontsize"]
 
 DEFAULT_DATASET = "si28-sirius-20190313-142346.root"
 HISTOGRAM_NAMES = ["energy_cal_labr", "h_LaBr3_energy"]  # first one found in the file is used
@@ -273,9 +281,10 @@ def compareDataset(datasetPath, detector, args):
     displaySimulated = smooth(simulatedCounts)[:usedBins].reshape(numberOfDisplayBins, binsPerDisplayBin).sum(axis=1)
     keVDisplayBinWidth = binsPerDisplayBin * keVBinWidth
 
-    # LLM (Claude): all text 30 % larger (FONT_SCALE), for 0.75 \textwidth in the report
-    with plt.rc_context({"font.size": FONT_SCALE * plt.rcParams["font.size"]}):
-        figure, axes = plt.subplots(2, 1, figsize=(13, 8.5))
+    # LLM (Claude): plotParams style, with every font size scaled by FONT_SCALE
+    scaledFonts = {key: FONT_SCALE * plt.rcParams[key] for key in FONT_SIZE_KEYS}
+    with plt.rc_context(scaledFonts):
+        figure, axes = plt.subplots(2, 1, figsize=(plotParams.FULL_WIDTH, 0.7 * plotParams.FULL_WIDTH))
         regions = [(0.0, keVUpperCutoff + 500.0), target.get("keVZoom", (300.0, 3500.0))]
         typeNames = {code: name for name, code in sim.PEAK_TYPES.items()}
         yMax = 3 * displayMeasured.max()
@@ -284,27 +293,27 @@ def compareDataset(datasetPath, detector, args):
             binIndices = np.flatnonzero((displayCentres >= keVLow) & (displayCentres <= keVHigh))
             edgesInRange = displayEdges[binIndices[0]:binIndices[-1] + 2]
             axis.stairs(displayMeasured[binIndices], edgesInRange, lw=0.8,
-                        label=f"measured: {datasetName}, detector {detector}")
+                        label="measured")
             axis.stairs(displaySimulated[binIndices], edgesInRange, lw=0.8, alpha=0.85, label="simulated")
             for code in np.unique(labels["peakType"]):
                 selected = ((labels["peakType"] == code) & (labels["keVEnergy"] >= keVLow)
                             & (labels["keVEnergy"] <= keVHigh))
                 axis.vlines(labels["keVEnergy"][selected], 0.5, yMax, colors=f"C{code + 2}",
-                            lw=0.6, alpha=0.6, linestyles="dashed", label=f"label: {typeNames[code]}")
+                            lw=0.6, alpha=0.6, linestyles="dashed", label=typeNames[code])
             axis.set_yscale("log")
             axis.set_xlim(keVLow, keVHigh)
             axis.set_ylim(0.5, yMax)
             axis.set_xlabel("Energy [keV]")
             axis.set_ylabel(f"counts per {keVDisplayBinWidth:g} keV")
-        axes[0].set_title(f"{targetLabel(targetKey)}: measured ({datasetName}, detector {detector}) vs simulated\n"
-                          f"(known peaks, fitted areas, background shape from 28Si detector "
-                          f"{args.background_detector}, no random factors)")
-        axes[0].legend(fontsize=7 * FONT_SCALE, ncol=2)
-        figure.tight_layout()
+        # Short title and the legend above the panels, so the text fits at FULL_WIDTH. The details
+        # (file, known peaks, fitted areas, 28Si background shape, no random factors) go in the caption.
+        axes[0].set_title(f"{targetLabel(targetKey)}, detector {detector}: measured vs simulated")
+        handles, legendLabels = axes[0].get_legend_handles_labels()
+        figure.legend(handles, legendLabels, loc="outside upper center", ncol=4)
 
         FIG_DIR.mkdir(parents=True, exist_ok=True)
         outputPath = FIG_DIR / f"compare_simulation_{targetKey or datasetPath.stem}_detector{detector}.png"
-        figure.savefig(outputPath, dpi=150)
+        figure.savefig(outputPath, dpi=300)
     plt.close(figure)
     print(f"  saved {outputPath}")
     result["figurePath"] = outputPath

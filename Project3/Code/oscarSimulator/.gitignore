@@ -1,6 +1,9 @@
 # Large measured data (keep locally, do not commit)
 data/measured/*.root
 
+#
+!data/backgrounds/*.npz
+
 # Python cache
 __pycache__/
 

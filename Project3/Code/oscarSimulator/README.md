@@ -102,7 +102,7 @@ in `data/measured/`. `extract_backgrounds.py` expects the calibrated histogram `
 |---|---|
 | `simulate.py` | The simulator. Draws all random parameters of a spectrum, builds the expected spectrum, rebins it to channels, does one Poisson draw, and writes datasets with labels. Run it as a script (see above) or import its functions. |
 | `spectrum_parts.py` | Deterministic building blocks: Gaussian peaks, Compton edge and continuum, escape-peak energies, the background model (fit + measured low-energy shape), the threshold, and the mapping from keV to channels (`channelEdgesInKeV`, `keVToChannel`, `rebinToChannels`). |
-| `detector.py` | `LaBr3Detector`: crystal geometry and density, linear attenuation coefficients from XCOM (log-log interpolation), the FWHM curve, an efficiency curve, and a sampler of first-interaction points. |
+| `detector.py` | `LaBr3Detector`: crystal geometry and density, linear attenuation coefficients from XCOM (log-log interpolation), the FWHM curve, and a sampler of first-interaction points. |
 | `data_reader.py` | All file paths (`DATA_DIR`, `REFERENCE_DIR`, …) and readers for the XCOM table (`read_xcom_table`) the escape-ratio table (`read_escape_ratios`), and per-detector TH2 spectra from OSCAR `.root` files (`readSpectraPerDetector`, via uproot). |
 | `photon_transport_mc.py` | Toy photon-transport Monte Carlo for one crystal (photoelectric, Compton, pair production, both 511 keV photons tracked). Writes the single/double-escape-to-full-energy ratios and peak-to-total versus energy. |
 | `background_estimation.py` | `snipBackground`: the SNIP background-estimation algorithm (identical to ROOT's `TSpectrum::Background`, plus an energy-dependent window). |
@@ -131,7 +131,8 @@ in `data/measured/`. `extract_backgrounds.py` expects the calibrated histogram `
 - The background shape comes from one measured run (28Si), with random variations. Other reactions
   have different backgrounds, mostly at high energy; this is covered only by the randomisation.
 - The La-138 beta shelf (789–1044 keV) is not included.
-- Simulated spectra end at 8-16 MeV
+- Simulated spectra end between 8 and 16 MeV (smooth cut-off), so measured spectra that end
+  earlier, such as 106Pd at about 5 MeV, are outside the training range.
 
 ## Reproducibility
 

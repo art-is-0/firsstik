@@ -62,13 +62,6 @@ class LaBr3Detector:
         resolution = np.sqrt(a0 + a1*keVEnergy + a2*keVEnergy**2)
         return resolution
 
-    def efficiencyCurveEleniPS(self, keVEnergy): #point source 22cm 
-        """
-        Returns the efficiency of the LaBr3 detector as a function of energy in keV.
-        Based upon Eleni's paper, with d=22 cm from target to detector"""
-        efficiency = 2.874*keVEnergy**0.394/(7444 + keVEnergy**1.703)
-        return efficiency
-
 
     def fractionFirstInteraction(self, counts, linearAttinuationTotal_1_cm_per_energy, randomGenerator):
         """ 
