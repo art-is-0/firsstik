@@ -45,6 +45,8 @@ import simulate as sim
 from data_reader import FIG_DIR, MEASURED_DIR
 from data.measured.target_information import TARGETS
 
+FONT_SCALE = 1.5  # text size relative to the matplotlib default (legend: relative to 7 pt)
+
 DEFAULT_DATASET = "si28-sirius-20190313-142346.root"
 HISTOGRAM_NAMES = ["energy_cal_labr", "h_LaBr3_energy"]  # first one found in the file is used
 
@@ -271,36 +273,38 @@ def compareDataset(datasetPath, detector, args):
     displaySimulated = smooth(simulatedCounts)[:usedBins].reshape(numberOfDisplayBins, binsPerDisplayBin).sum(axis=1)
     keVDisplayBinWidth = binsPerDisplayBin * keVBinWidth
 
-    figure, axes = plt.subplots(2, 1, figsize=(13, 8.5))
-    regions = [(0.0, keVUpperCutoff + 500.0), target.get("keVZoom", (300.0, 3500.0))]
-    typeNames = {code: name for name, code in sim.PEAK_TYPES.items()}
-    yMax = 3 * displayMeasured.max()
-    for axis, (keVLow, keVHigh) in zip(axes, regions):
-        # Histograms: one step per display bin, drawn between the bin edges
-        binIndices = np.flatnonzero((displayCentres >= keVLow) & (displayCentres <= keVHigh))
-        edgesInRange = displayEdges[binIndices[0]:binIndices[-1] + 2]
-        axis.stairs(displayMeasured[binIndices], edgesInRange, lw=0.8,
-                    label=f"measured: {datasetName}, detector {detector}")
-        axis.stairs(displaySimulated[binIndices], edgesInRange, lw=0.8, alpha=0.85, label="simulated")
-        for code in np.unique(labels["peakType"]):
-            selected = ((labels["peakType"] == code) & (labels["keVEnergy"] >= keVLow)
-                        & (labels["keVEnergy"] <= keVHigh))
-            axis.vlines(labels["keVEnergy"][selected], 0.5, yMax, colors=f"C{code + 2}",
-                        lw=0.6, alpha=0.6, linestyles="dashed", label=f"label: {typeNames[code]}")
-        axis.set_yscale("log")
-        axis.set_xlim(keVLow, keVHigh)
-        axis.set_ylim(0.5, yMax)
-        axis.set_xlabel("Energy [keV]")
-        axis.set_ylabel(f"counts per {keVDisplayBinWidth:g} keV")
-    axes[0].set_title(f"{targetLabel(targetKey)}: measured ({datasetName}, detector {detector}) vs simulated\n"
-                      f"(known peaks, fitted areas, background shape from 28Si detector "
-                      f"{args.background_detector}, no random factors)")
-    axes[0].legend(fontsize=7, ncol=2)
-    figure.tight_layout()
+    # LLM (Claude): all text 30 % larger (FONT_SCALE), for 0.75 \textwidth in the report
+    with plt.rc_context({"font.size": FONT_SCALE * plt.rcParams["font.size"]}):
+        figure, axes = plt.subplots(2, 1, figsize=(13, 8.5))
+        regions = [(0.0, keVUpperCutoff + 500.0), target.get("keVZoom", (300.0, 3500.0))]
+        typeNames = {code: name for name, code in sim.PEAK_TYPES.items()}
+        yMax = 3 * displayMeasured.max()
+        for axis, (keVLow, keVHigh) in zip(axes, regions):
+            # Histograms: one step per display bin, drawn between the bin edges
+            binIndices = np.flatnonzero((displayCentres >= keVLow) & (displayCentres <= keVHigh))
+            edgesInRange = displayEdges[binIndices[0]:binIndices[-1] + 2]
+            axis.stairs(displayMeasured[binIndices], edgesInRange, lw=0.8,
+                        label=f"measured: {datasetName}, detector {detector}")
+            axis.stairs(displaySimulated[binIndices], edgesInRange, lw=0.8, alpha=0.85, label="simulated")
+            for code in np.unique(labels["peakType"]):
+                selected = ((labels["peakType"] == code) & (labels["keVEnergy"] >= keVLow)
+                            & (labels["keVEnergy"] <= keVHigh))
+                axis.vlines(labels["keVEnergy"][selected], 0.5, yMax, colors=f"C{code + 2}",
+                            lw=0.6, alpha=0.6, linestyles="dashed", label=f"label: {typeNames[code]}")
+            axis.set_yscale("log")
+            axis.set_xlim(keVLow, keVHigh)
+            axis.set_ylim(0.5, yMax)
+            axis.set_xlabel("Energy [keV]")
+            axis.set_ylabel(f"counts per {keVDisplayBinWidth:g} keV")
+        axes[0].set_title(f"{targetLabel(targetKey)}: measured ({datasetName}, detector {detector}) vs simulated\n"
+                          f"(known peaks, fitted areas, background shape from 28Si detector "
+                          f"{args.background_detector}, no random factors)")
+        axes[0].legend(fontsize=7 * FONT_SCALE, ncol=2)
+        figure.tight_layout()
 
-    FIG_DIR.mkdir(parents=True, exist_ok=True)
-    outputPath = FIG_DIR / f"compare_simulation_{targetKey or datasetPath.stem}_detector{detector}.png"
-    figure.savefig(outputPath, dpi=150)
+        FIG_DIR.mkdir(parents=True, exist_ok=True)
+        outputPath = FIG_DIR / f"compare_simulation_{targetKey or datasetPath.stem}_detector{detector}.png"
+        figure.savefig(outputPath, dpi=150)
     plt.close(figure)
     print(f"  saved {outputPath}")
     result["figurePath"] = outputPath

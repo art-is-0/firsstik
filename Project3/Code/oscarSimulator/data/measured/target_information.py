@@ -1,5 +1,6 @@
-# Gamma-ray energies (keV). Check them against ENSDF and against the measured spectra before
-# drawing conclusions; add or remove peaks with --peaks.
+# Approximate Gamma-ray energies (keV). 
+# Taken from ENSDF, either the level energies or difference of energy levels
+# Not exact gamma-ray energies, as nuclear recoil was forgotten to be accounted for. Should matter very little for evaluation
 
 from data_reader import MEASURED_DIR
 ANIHILATION_PEAK_ENERGY_KEV = [
