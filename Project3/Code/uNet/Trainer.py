@@ -284,7 +284,7 @@ class Trainer:
         return metrics
             
 
-    def run(self, metricSave=True, metricFilename=None, weightSave=True):
+    def run(self, metricSave=True, metricFilename=None, weightSave=True, finalWeightSave=False):
         """Runs the model through all the epoches, while saving weights"""
         for epoch in range(self.startEpoch, self.numEpochs):
             self._doEpoch(epoch, "train")
@@ -301,6 +301,11 @@ class Trainer:
                     print(f"\n{'#'*20}\nSaved new checkpoint, epoch={epoch}\n{'#'*20}\n")
                     print(f"{self.trackingMetric} = {currentMetric}")
                     self._saveWeights(epoch)
+    
+        if finalWeightSave:
+            print(f"\n{'#'*20}\nFinal checkpoint, epoch={epoch}\n{'#'*20}\n")
+            print(f"{self.trackingMetric} = {currentMetric}")
+            self._saveWeights(epoch, True)
     
         self.bestMetric = currentMetric
         if metricSave:  
@@ -430,7 +435,7 @@ def createTrainer(model, PARAMS, meter=None, trainLoader=None, valLoader=None, m
                       PARAMS.get('maxEpochs', 100),
                       saveHyperparams=HYPERPARAMETERS,
                       trackingMetric=metric,
-                      startEpoch=PARAMS.get('epochs', 1)
+                      startEpoch=PARAMS.get('epochs', 0)
                       )
     return trainer
 
@@ -446,7 +451,7 @@ def main():
     trainer = createTrainer(model, cf.PARAMS, MeterUNet, trainLoader,
                             valLoader, cf.METRIC)
     
-    trainer.run(metricSave=cf.METRICSAVE, metricFilename=cf.METRICSFILENAME, weightSave=cf.WEIGHTSSAVE)
+    trainer.run(metricSave=cf.METRICSAVE, metricFilename=cf.METRICSFILENAME, weightSave=cf.WEIGHTSSAVE, finalWeightSave=cf.FINALWEIGHTSAVE)
 
 
 if __name__ == '__main__':
