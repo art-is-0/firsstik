@@ -29,6 +29,7 @@ def createHyperparameters(PARAMS: dict):
 
 def _parseValue(text: str):
     """Turn '0.00033' -> float, '(3, 9, 21)' -> tuple, 'Mish' -> 'Mish' (unchanged)."""
+    # LLM generated (Claude, Descember 2026)
     try:
         return ast.literal_eval(text)       # safe: only literals, no code execution
     except (ValueError, SyntaxError):
@@ -36,6 +37,7 @@ def _parseValue(text: str):
 
 
 def _lookup(module, name: str, key: str):
+    # LLM generated (Claude, Descember 2026)
     cls = getattr(module, name, None)
     if not (isinstance(cls, type)):
         raise ValueError(f"{key}: '{name}' not found in {module.__name__}")
@@ -47,6 +49,10 @@ def loadParams(source, criterion_module=None) -> dict:
     source: the saved text itself (multi-line) or a path to a file holding it.
     criterion_module: the module that defines your loss classes (e.g. Cost).
     
+    LLM generated (Claude, Descember 2026)
+    ---
+    Adjusted it to take into account for the different loss functions and parse the correct
+    hyperparams in
     """
     source = Path(source) / 'hyperparams.txt'
 
