@@ -99,16 +99,21 @@ class UNet(nn.Module):
                  features: tuple[int] = (32, 64, 128),
                  MK_kernel_sizes = (1, 3, 5),
                  # stem kernel, up kernel, decoder kernel (changed decoder kernel to 3)
-                 kernel_sizes = (7, 3, 3)):
+                 kernel_sizes = (7, 3, 3), 
+                 stem=True):
         super().__init__()
         # Encoder
         self.encoder = nn.ModuleList()
         self.decoder = nn.ModuleList()
         self.pool = pooling(kernel_size=2, stride=2)
         self.features = features
+        self.stem = stem
         
-        self.stem_conv = nn.Conv1d(input_channels, in_channels, kernel_size=kernel_sizes[0], padding=kernel_sizes[0]//2)
+        if stem:
+            self.stem_conv = nn.Conv1d(input_channels, in_channels, kernel_size=kernel_sizes[0], padding=kernel_sizes[0]//2)
 
+        else:
+            in_channels = input_channels
 
         #Making Arcitecture for Encoding and Bottleneck
         for i, feature in enumerate(features[:]):
@@ -137,7 +142,8 @@ class UNet(nn.Module):
 
         assert (x.shape[2] % pow(2, len(self.features)-1) == 0), 'Spectra dimensions are not divisible by 2^(len(self.features)-1)'
 
-        x = self.stem_conv(x)
+        if self.stem:
+            x = self.stem_conv(x)
 
         #Going through the encoder and bottleneck
         for down in self.encoder[:-1]:

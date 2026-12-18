@@ -6,6 +6,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d
 from scipy.signal import find_peaks
 
+
 def extractPeaksFromProbabilities(
     probabilities,
     probThreshold=0.5,
@@ -15,18 +16,18 @@ def extractPeaksFromProbabilities(
     minProminence=0.15
 ):
     """
-    Convert a 1D per-channel probability curve into sub=channel peak positions.
-    
-    Works identically for Random Forest, Logistic Regression, Gradient Boosting,
-    and 1D CNN / U-Net probability outputs.
-    
+    Convert a 1D per-channel probability curve into sub-channel peak positions.
+
+    Works identically for Random Forest, Logistic Regression, and 1D U-Net
+    probability outputs.
+
     Returns
     -------
     peakChannels : ndarray of float
         Fractional peak positions (channel i has center i + 0.5).
     peakScores : ndarray of float
         Confidence score (smoothed probability) of each detected peak.
-        
+
     LLM-assisted
     ------------
     Tool: Gemini (November 2026)
@@ -35,15 +36,15 @@ def extractPeaksFromProbabilities(
     probs = np.asarray(probabilities, dtype=float)
     smoothed = gaussian_filter1d(probs, sigma=smoothSigma, mode="nearest") if smoothSigma > 0 else probs
     peakIndices, _ = find_peaks(
-        smoothed, 
-        height=probThreshold, 
+        smoothed,
+        height=probThreshold,
         distance=minDistanceChannels,
         prominence=minProminence
     )
-    
+
     if peakIndices.size == 0:
         return np.array([], dtype=float), np.array([], dtype=float)
-    
+
     nCh = probs.size
     peakChannels = np.empty(peakIndices.size, dtype=float)
     for k, idx in enumerate(peakIndices):
@@ -57,7 +58,7 @@ def extractPeaksFromProbabilities(
         weights = smoothed[lo:hi + 1]
         centers = np.arange(lo, hi + 1, dtype=float) + 0.5
         peakChannels[k] = np.sum(centers * weights) / np.sum(weights)
-        
+
     peakScores = smoothed[peakIndices]
     return peakChannels, peakScores
 
@@ -70,21 +71,21 @@ def matchPeaks(
     minToleranceChannels=2.0
 ):
     """
-    One-to-one peak watcher with FWHM-scaled tolerance (fixed before evaluation).
-    
+    One-to-one peak matcher with FWHM-scaled tolerance (fixed before evaluation).
+
     Returns
     -------
     dict with keys: tp, fp, fn, matchedPredIdx, matchedTrueIdx, positionErrors
-    
+
     LLM-assisted
     ------------
     Tool: Gemini (November 2026)
-    Role: Implemented 1-to-1 FWHM-scaled peak matched and localization error tracking.
+    Role: Implemented 1-to-1 FWHM-scaled peak matcher and localization error tracking.
     """
     pred = np.asarray(predictedChannels, dtype=float)
     true = np.asarray(trueChannels, dtype=float)
     fwhm = np.asarray(trueFwhmChannels, dtype=float)
-    
+
     nPred, nTrue = pred.size, true.size
     if nPred == 0 or nTrue == 0:
         return {
@@ -95,11 +96,11 @@ def matchPeaks(
             "matchedTrueIdx": np.array([], dtype=int),
             "positionErrors": np.array([], dtype=float)
         }
-    
+
     tolerances = np.maximum(minToleranceChannels, toleranceFwhmFraction * fwhm)
     distMatrix = np.abs(pred[:, None] - true[None, :])
     validPairs = np.argwhere(distMatrix <= tolerances[None, :])
-    
+
     if validPairs.size == 0:
         return {
             "tp": 0,
@@ -109,13 +110,13 @@ def matchPeaks(
             "matchedTrueIdx": np.array([], dtype=int),
             "positionErrors": np.array([], dtype=float)
         }
-        
+
     pairDists = distMatrix[validPairs[:, 0], validPairs[:, 1]]
     order = np.argsort(pairDists)
-    
+
     usedPred, usedTrue = set(), set()
     matchedPred, matchedTrue, posErrors = [], [], []
-    
+
     for idx in order:
         pIdx, tIdx = int(validPairs[idx, 0]), int(validPairs[idx, 1])
         if pIdx not in usedPred and tIdx not in usedTrue:
@@ -124,7 +125,7 @@ def matchPeaks(
             matchedPred.append(pIdx)
             matchedTrue.append(tIdx)
             posErrors.append(pred[pIdx] - true[tIdx])
-            
+
     tp = len(matchedPred)
     return {
         "tp": tp,

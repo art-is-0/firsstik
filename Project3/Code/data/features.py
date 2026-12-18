@@ -1,15 +1,12 @@
 """
-Physics-guided per-channel feature extraction, target masks, and training
-table sampling.
+Physics-guided per-channel feature extraction and target masks.
 """
 
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
-from scipy.signal import find_peaks
 
-import config
-from background_estimation import snipBackground
 from config import ALLOWED_PEAK_TYPES, MIN_SIGNIFICANCE
+from background_estimation import snipBackground
 
 FEATURE_SCALES_CHANNELS = (2.0, 4.0, 8.0, 16.0, 32.0)
 
@@ -46,19 +43,19 @@ def extractChannelFeatures(
     """
     Compute shift- and scale-tolerant tabular features for every channel of a
     1D spectrum.
-    
+
     Features combine:
-      1. SNIP background subtraction 
+      1. SNIP background subtraction
          (via oscarSimulator.background_estimation.snipBackground)
       2. Multi-scale Gaussian smoothing, |1st derivative| (zero at peak tops),
          and scale-normalized negative 2nd derivative / LoG (peaks at peak tops)
          across scales spanning the LaBr3 FWHM range (~5 to ~110 channels).
       3. Left-right shoulder asymmetry and minimum-shoulder drop to distinguish
          symmetric Gaussian peaks from asymmetric Compton edges and broad humps.
-    
+
     Note: Channel index itself is intentionally excluded so the classifier stays
     invariant to random detector gain and offset (randomize rather than imitate).
-    
+
     Parameters
     ----------
     counts : ndarray, shape (numberOfChannels,)
@@ -68,60 +65,60 @@ def extractChannelFeatures(
     snipHalfWindow : int
         Maximum half-window passed to snipBackground().
     preSmoothSigma : float
-        Mild Gaussian smoothing before SNIP to avoid downpard Poisson bias.
-    
+        Mild Gaussian smoothing before SNIP to avoid downward Poisson bias.
+
     Returns
     -------
     features : ndarray, shape (numberOfChannels, nFeatures), dtype float32
-    
+
     LLM-assisted
     ------------
     Tool: Gemini (November 2026)
     Role: Designed and vectorized the multi-scale SNIP + LoG + shoulder-symmetry
-          feature bank
-    Modifications: Verify snipHalfWindow and scalesChannels against real OSCAR
+          feature bank.
+    Modifications: Verified snipHalfWindow and scalesChannels against real OSCAR
           binning.
     """
     countsFloat = np.asarray(counts, dtype=np.float64)
     numberOfChannels = countsFloat.size
-    
+
     # Smooth mildly before SNIP so downward Poisson fluctuations do not pull
     # background too low
     smoothedForSnip = gaussian_filter1d(countsFloat, sigma=preSmoothSigma, mode="nearest")
     background = snipBackground(smoothedForSnip, maxHalfWindow=snipHalfWindow, useLogLogSqrt=True)
     background = np.maximum(background, 0.0)
-    
+
     logCounts = np.log1p(np.maximum(countsFloat, 0.0))
     logBackground = np.log1p(background)
     logResidual = logCounts - logBackground
     localZScore = (countsFloat - background) / np.sqrt(np.maximum(background, 1.0))
-    
+
     perScaleFeatures = []
     negD2LogResList = []
     negD2ZScoreList = []
     shoulderMinDropList = []
-    
+
     for sigma in scalesChannels:
         smoothLogRes = gaussian_filter1d(logResidual, sigma=sigma, mode="nearest")
         # Scale-normalized derivatives (Lindeberg scale-space normalization)
         d1LogRes = sigma * gaussian_filter1d(logResidual, sigma=sigma, order=1, mode="nearest")
         negD2LogRes = -(sigma ** 2) * gaussian_filter1d(logResidual, sigma=sigma, order=2, mode="nearest")
         negD2ZScore = -(sigma ** 2) * gaussian_filter1d(localZScore, sigma=sigma, order=2, mode="nearest")
-        
+
         # Flanking shoulders at ±2*sigma: positive shoulderMinDrop means center
         # stands above BOTH sides
         shift = max(2, int(round(2.0 * sigma)))
         padded = np.pad(smoothLogRes, pad_width=shift, mode="edge")
         leftShoulder = padded[:numberOfChannels]
         rightShoulder = padded[2 * shift:]
-        
+
         shoulderAsym = np.abs(leftShoulder - rightShoulder)
         shoulderMinDrop = smoothLogRes - np.maximum(leftShoulder, rightShoulder)
-        
+
         negD2LogResList.append(negD2LogRes)
         negD2ZScoreList.append(negD2ZScore)
         shoulderMinDropList.append(shoulderMinDrop)
-        
+
         perScaleFeatures.extend([
             smoothLogRes,
             np.abs(d1LogRes),
@@ -130,11 +127,11 @@ def extractChannelFeatures(
             shoulderAsym,
             shoulderMinDrop
         ])
-    
+
     maxNegD2LogRes = np.max(np.vstack(negD2LogResList), axis=0)
     maxNegD2ZScore = np.max(np.vstack(negD2ZScoreList), axis=0)
     maxShoulderMinDrop = np.max(np.vstack(shoulderMinDropList), axis=0)
-    
+
     allColumns = [
         logResidual,
         localZScore,
@@ -162,18 +159,18 @@ def buildChannelTargets(
 ):
     """
     Build per-channel binary targets and an ignore mask for ambiguous peak flanks.
-    
+
     If `allowedPeakTypes` is given (e.g. (0, 1, 2)), peaks of other types are
-    placed in `ignoreMask` so they are theither labelled positive nor treated
+    placed in `ignoreMask` so they are neither labelled positive nor treated
     as hard negatives.
-        
+
     Returns
     -------
-    targets : ndarray of int8, shape(numberOfChannels,)
+    targets : ndarray of int8, shape (numberOfChannels,)
         1 for peak-core channels, 0 otherwise.
     ignoreMask : ndarray of bool, shape (numberOfChannels,)
         True on ambiguous flank or borderline-significance channels.
-        
+
     LLM-assisted
     ------------
     Tool: Gemini (November 2026)
@@ -183,11 +180,11 @@ def buildChannelTargets(
     channelCenters = np.arange(numberOfChannels, dtype=float) + 0.5
     targets = np.zeros(numberOfChannels, dtype=np.int8)
     ignoreMask = np.zeros(numberOfChannels, dtype=bool)
-    
+
     allowedSet = set(allowedPeakTypes) if allowedPeakTypes is not None else None
     if allLabelPeakTypes is None:
         allLabelPeakTypes = np.zeros(len(allLabelChannels), dtype=int)
-    
+
     for peakCh, fwhm, signif, pType in zip(
         allLabelChannels, allLabelFwhmChannels, allLabelSignificances, allLabelPeakTypes
     ):
@@ -195,7 +192,7 @@ def buildChannelTargets(
             continue
         distance = np.abs(channelCenters - peakCh)
         isAllowedType = (allowedSet is None) or (int(pType) in allowedSet)
-        
+
         if isAllowedType and signif >= minSignificance:
             posRadius = min(4.0, max(minPositiveHalfWidth, 0.15 * fwhm))
             flankRadius = max(posRadius + 1.0, ignoreFlankFwhmFraction * fwhm)
@@ -204,7 +201,7 @@ def buildChannelTargets(
         elif signif >= ignoreBelowSignificance:
             ignoreRadius = max(minPositiveHalfWidth, 0.75 * fwhm)
             ignoreMask[distance <= ignoreRadius] = True
-    
+
     # Positive core always wins if two peaks overlap
     ignoreMask[targets == 1] = False
     return targets, ignoreMask

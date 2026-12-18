@@ -33,7 +33,7 @@ if str(CODE_DIR) not in sys.path:
 if str(SIMULATOR_DIR) not in sys.path:
     sys.path.append(str(SIMULATOR_DIR))
 
-from config import FIGURES_DIR, METRICS_DIR, PROJECT_DIR, RESULTS_DIR, WEIGHTS_DIR
+from config import FIGURES_DIR, PROJECT_DIR, RESULTS_DIR
 from data.datasets import loadSimulatedSplit
 from evaluateModel import evaluateSavedProbs, plotRealMeasuredComparison
 from tabularUtils import predictTabularSplit
@@ -56,7 +56,7 @@ def loadFinalRfModel(modelPath=None):
     else:
         weightsRoot = PROJECT_DIR / "Results" / "Weights"
         p = sorted(weightsRoot.glob("RandomForest_*"))[-1] / "trained_model.joblib"
-    
+
     print(f"Loading Random Forest model from: {p}")
     obj = joblib.load(p)
     if isinstance(obj, dict) and "model" in obj:
@@ -73,9 +73,9 @@ def main():
     parser.add_argument("--model-path", type=str, default=None, help="Optional explicit .joblib model path.")
     parser.add_argument("--real-file", type=str, default=None, help="Optional .npy/.npz measured spectrum file.")
     args = parser.parse_args()
-    
+
     rfModel, modelLabel = loadFinalRfModel(args.model_path)
-    
+
     if args.real_file is not None:
         p = Path(args.real_file)
         raw = np.load(p)
@@ -102,6 +102,7 @@ def main():
             complexity=f"{rfModel.n_estimators} trees",
             savePrefix="rf"
         )
+
 
 if __name__ == "__main__":
     main()

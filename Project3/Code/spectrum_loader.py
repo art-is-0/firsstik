@@ -111,7 +111,7 @@ def load_dataset(labels=(0,1,2), significance=7, gaussian=True, upperClip=10):
             labelArray[rows, channels] = 1.0
 
         dataset = SpectrumDataset(countsArray, labelArray, weightsArray)
-        DATASETS[name] = DataLoader(dataset, batch_size=100, shuffle=True ) #if name == 'training' else False
+        DATASETS[name] = DataLoader(dataset, batch_size=100, shuffle=True if name == 'training' else False) #if name == 'training' else False
 
     return DATASETS['training'], DATASETS['validation'], DATASETS['test']
 

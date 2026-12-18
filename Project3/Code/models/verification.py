@@ -1,71 +1,108 @@
 """
-Known-answer unit tests for feature extraction, targets, peak extraction,
-matcher, and F_beta.
-"""
+RF wrapper around evaluateModel.py for validation, held-out test.npz, and
+real measured OSCAR spectra.
 
+Usage
+-----
+    python evaluateFinalRf.py --split validation --threshold 0.65
+    python evaluateFinalRf.py --split test --threshold 0.65
+    python evaluateFinalRf.py --real-file path/to/measured.npy --threshold 0.65
+
+LLM-assisted
+------------
+Tool: Gemini (December 2026)
+Role: Adjusted to create modular final evaluation script supporting validation,
+      one-time held-out test evaluation, and real measured OSCAR spectra.
+"""
+# ==============================================================================
+#       Imports
+# ==============================================================================
+
+import argparse
+import sys
+from pathlib import Path
+
+import joblib
 import numpy as np
 
-from data.features import buildChannelTargets, extractChannelFeatures, getFeatureNames
-from models.evaluation import fBetaScore
-from models.matching import extractPeaksFromProbabilities, matchPeaks
+RF_DIR = Path(__file__).resolve().parent
+CODE_DIR = RF_DIR.parent
+SIMULATOR_DIR = CODE_DIR / "oscarSimulator"
+if str(CODE_DIR) not in sys.path:
+    sys.path.insert(0, str(CODE_DIR))
+if str(SIMULATOR_DIR) not in sys.path:
+    sys.path.append(str(SIMULATOR_DIR))
+
+from config import FIGURES_DIR, PROJECT_DIR, RESULTS_DIR
+from data.datasets import loadSimulatedSplit
+from evaluateModel import evaluateSavedProbs, plotRealMeasuredComparison
+from tabularUtils import predictTabularSplit
+
+RF_RESULTS_DIR = RESULTS_DIR / "randomForest"
+RF_FIGURES_DIR = FIGURES_DIR / "randomForest"
+RF_RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+RF_FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+
+# ==============================================================================
+
+def loadFinalRfModel(modelPath=None):
+    """
+    Load winning RF model (prefers rf_winner_trNone.joblib, else newest Weights run).
+    """
+    if modelPath is not None:
+        p = Path(modelPath)
+    elif (RF_RESULTS_DIR / "rf_winner_trNone.joblib").exists():
+        p = RF_RESULTS_DIR / "rf_winner_trNone.joblib"
+    else:
+        weightsRoot = PROJECT_DIR / "Results" / "Weights"
+        p = sorted(weightsRoot.glob("RandomForest_*"))[-1] / "trained_model.joblib"
+
+    print(f"Loading Random Forest model from: {p}")
+    obj = joblib.load(p)
+    if isinstance(obj, dict) and "model" in obj:
+        return obj["model"], obj.get("label", "Random Forest")
+    return obj, "Random Forest"
 
 
-def runVerificationTests():
-    """
-    Known-answer tests for feature extraction, targets, peak extraction,
-    matcher, and F_beta.
-    
-    Project 3 Takeaway #6: Verification comes before results.
-    
-    LLM-assisted
-    ------------
-    Tool: Gemini (December 2026)
-    Role: Wrote unit tests covering edge cases
-    """
-    # 1. Exact & boundary peak matching
-    m1 = matchPeaks([100.2, 250.0, 500.0], [100.0, 255.0], [10.0, 8.0], toleranceFwhmFraction=0.5)
-    assert (m1["tp"], m1["fp"], m1["fn"]) == (1, 2, 1), f"Unexpected m1: {m1}"
-    
-    # 2. Duplicate predictions near one true peak ⟶ strictly 1 TP + 1 FP
-    # (1-to-1 constraint)
-    m2 = matchPeaks([100.1, 100.9], [100.0], [10.0])
-    assert (m2["tp"], m2["fp"], m2["fn"]) == (1, 1, 0), f"Unexpected m2: {m2}"
-    assert np.isclose(m2["positionErrors"][0], 0.1), "Should match the closer prediction!"
-    
-    # 3. Empty prediction / empty truth edge cases
-    m3 = matchPeaks([], [50.0, 120.0], [8.0, 8.0])
-    assert (m3["tp"], m3["fp"], m3["fn"]) == (0, 0, 2)
-    m4 = matchPeaks([50.0], [], [])
-    assert (m4["tp"], m4["fp"], m4["fn"]) == (0, 1, 0)
-    
-    # 4. Target builder respects significance threshold, peak-type filter
-    # & flank ignore mask
-    targets, ignoreMask = buildChannelTargets(
-        numberOfChannels=200,
-        allLabelChannels=np.array([50.5, 110.5, 150.5]),
-        allLabelFwhmChannels=np.array([10.0, 10.0, 10.0]),
-        allLabelSignificances=np.array([6.0, 8.0, 2.0]),
-        allLabelPeakTypes=np.array([0, 4, 0]),
-        minSignificance=3.0,
-        allowedPeakTypes=(0, 1, 2)
+def main():
+    parser = argparse.ArgumentParser(
+        description="Evaluate final Random Forest on validation, test, or real spectra."
     )
-    assert targets[50] == 1 and targets[110] == 0 and targets[150] == 0
-    assert ignoreMask[110] and ignoreMask[150] and not ignoreMask[50]
-    assert ignoreMask[56]
-    
-    # 5. Probability centroid recovery on a symmetric bump
-    ch = np.arange(200, dtype=float) + 0.5
-    fakeProb = np.exp(-0.5 * ((ch - 73.4) / 2.0) ** 2)
-    foundCh, _ = extractPeaksFromProbabilities(fakeProb, probThreshold=0.5, smoothSigma=0.5)
-    assert foundCh.size == 1 and abs(foundCh[0] - 73.4) < 0.1, f"Centroid drift: {foundCh}"
-    
-    # 6. Feature extraction produces finite values even on all-zero spectra
-    featsZero = extractChannelFeatures(np.zeros(256))
-    assert featsZero.shape == (256, len(getFeatureNames()))
-    assert np.all(np.isfinite(featsZero))
-    
-    # 7. F_beta weights precision > recall for beta=0.5
-    assert fBetaScore(0.9, 0.5, beta=0.5) > fBetaScore(0.5, 0.9, beta=0.5)
-    assert np.isclose(fBetaScore(0.8, 0.4, beta=0.5), 1.25 * 0.8 * 0.4 / (0.25 * 0.8 + 0.4))
-    
-    print("All 7 verification tests passed!")
+    parser.add_argument("--split", choices=["validation", "test"], default="validation")
+    parser.add_argument("--threshold", type=float, default=0.65, help="Frozen validation probThreshold.")
+    parser.add_argument("--model-path", type=str, default=None, help="Optional explicit .joblib model path.")
+    parser.add_argument("--real-file", type=str, default=None, help="Optional .npy/.npz measured spectrum file.")
+    args = parser.parse_args()
+
+    rfModel, modelLabel = loadFinalRfModel(args.model_path)
+
+    if args.real_file is not None:
+        p = Path(args.real_file)
+        raw = np.load(p)
+        counts = np.atleast_2d(raw["counts"] if isinstance(raw, np.lib.npyio.NpzFile) else raw)
+        probs = predictTabularSplit(rfModel, counts, isClassifier=False)
+        for i in range(counts.shape[0]):
+            plotRealMeasuredComparison(
+                counts[i], [(modelLabel, probs[i], args.threshold)],
+                spectrumName=f"Measured ({p.stem} #{i})",
+                savePath=RF_FIGURES_DIR / f"RF-real_{p.stem}_{i}.pdf"
+            )
+    else:
+        data = loadSimulatedSplit(args.split)
+        probs = predictTabularSplit(
+            rfModel, data["counts"],
+            cachePath=RF_RESULTS_DIR / f"rf_{args.split}_probs.npy",
+            isClassifier=False
+        )
+        evaluateSavedProbs(
+            probs,
+            modelName="Random Forest",
+            split=args.split,
+            probThreshold=args.threshold,
+            complexity=f"{rfModel.n_estimators} trees",
+            savePrefix="rf"
+        )
+
+
+if __name__ == "__main__":
+    main()

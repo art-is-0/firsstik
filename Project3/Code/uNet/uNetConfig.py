@@ -29,8 +29,6 @@ RESULTS_DIR = scf.RESULTS_DIR
 WEIGHTS_DIR = scf.WEIGHTS_DIR
 METRICS_DIR = scf.METRICS_DIR
 
-if str(scf.CODE_DIR) not in sys.path:
-    sys.path.append(str(scf.CODE_DIR))
 import Cost
 
 torch.manual_seed(SEED)
@@ -46,7 +44,7 @@ PARAMS = {
     'adec' : nn.GELU,
     'criterion' : Cost.TopKFBetaLoss(ALPHA, ce_kwargs={'k': K}, F_kwargs={'beta': BETA}),
     'lr' : 1.1e-3,
-    'mkKernals': (3, 9, 21),
+    'mkKernals': (5,9,15),#(3, 9, 21),
     'maxEpochs' : 40,
     'beta' : BETA,
     'alpha' : ALPHA,
@@ -57,4 +55,4 @@ HYPERPARAMETERS = u.createHyperparameters(PARAMS)
 METRICSFILENAME = None
 METRICSAVE = False
 WEIGHTSSAVE = False
-FINALWEIGHTSAVE = True
+FINALWEIGHTSAVE = False

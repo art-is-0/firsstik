@@ -1,6 +1,6 @@
 """
-Unified peak-level (F1, F0.5, Precision@K, calibration readiness) and Chapter 5
-evaluation.
+Unified peak-level (F1, F0.5, Precision@K, calibration readiness) and
+per-channel ROC/PR/confusion-matrix evaluation.
 """
 
 import json
@@ -11,7 +11,6 @@ import numpy as np
 from sklearn.metrics import (
     average_precision_score,
     confusion_matrix,
-    fbeta_score,
     roc_auc_score,
     roc_curve
 )
@@ -23,7 +22,7 @@ from models.matching import extractPeaksFromProbabilities, matchPeaks
 
 
 def fBetaScore(precision, recall, beta=FBETA):
-    """Compute F_beta score; beta=0.5 weights precision 2x over recall"""
+    """Compute F_beta score; beta=0.5 weights precision 2x over recall."""
     b2 = beta * beta
     denom = b2 * precision + recall
     return (1.0 + b2) * precision * recall / denom if denom > 0 else 0.0
@@ -55,21 +54,22 @@ def evaluatePeakFinder(
     computeChannelCurves=True
 ):
     """
-    Evaluate any peak finder (RF, LogReg, Boosting, UNet adapter, find_peaks)
-    on one dataset.
-    
+    Evaluate any peak finder (Random Forest, Logistic Regression, 1D U-Net
+    adapter, scipy.find_peaks) on one dataset.
+
     Reports:
         - Peak-level Precision, Recall, F1, and F_beta (default beta=0.5) with ±1 SE
         - Precision@3 and Precision@5 (ranking predicted peaks by confidence score)
         - Calibration readiness: fraction of spectra with >= 3 true peaks (and with 0 FP)
         - Sub-channel localization MAE ± SE, fit & inference time, model complexity
-        - Chapter 5 per-channel Confusion Matrix, ROC/AUC, PR/AP, and Cumulative Gains
-    
+        - Per-channel Confusion Matrix, ROC/AUC, PR/AP, and Cumulative Gains
+
     LLM-assisted
     ------------
     Tool: Gemini (December 2026)
     Role: Built unified evaluation aligning F0.5 with Trainer.py and adding
-        Top-K / >=3-peak calibration-readiness metrics alongside Chapter 5 curves.
+        Top-K / >=3-peak calibration-readiness metrics alongside per-channel
+        ROC/PR curves.
     """
     nSpectra, nChannels = dataset["counts"].shape
     totalTp = totalFp = totalFn = 0
@@ -77,18 +77,18 @@ def evaluatePeakFinder(
     precAt3List, precAt5List = [], []
     calReadyFlags, cleanCalReadyFlags = [], []
     allPositionErrors = []
-    
+
     trueMatchedFlags, trueSignifs, truePeakTypes = [], [], []
     allPredScoresList, allPredTpList = [], []
     channelTrueList, channelProbList = [], []
-    
+
     usesProbThreshold = hasattr(model, "probThreshold")
-    
+
     startTime = time.perf_counter()
     for i in range(nSpectra):
         counts = dataset["counts"][i]
         feats = precomputedFeatures[i] if precomputedFeatures is not None else None
-        
+
         probs = model.predictChannelProba(counts, precomputedFeatures=feats, spectrumIndex=i)
         if usesProbThreshold:
             thr = model.probThreshold if probThreshold is None else probThreshold
@@ -107,17 +107,17 @@ def evaluatePeakFinder(
         else:
             predCh, predScores = model.predictPeaks(counts, probThreshold=probThreshold, spectrumIndex=i)
             candCh, candScores = model.predictPeaks(counts, spectrumIndex=i, lowThreshold=True)
-        
+
         vis = getVisiblePeaks(
             dataset, i, minSignificance=minSignificance, allowedPeakTypes=allowedPeakTypes
         )
         match = matchPeaks(predCh, vis["channel"], vis["fwhmChannels"], toleranceFwhmFraction=toleranceFwhmFraction)
-        
+
         tp, fp, fn = match["tp"], match["fp"], match["fn"]
         totalTp += tp
         totalFp += fp
         totalFn += fn
-        
+
         pSpec = tp / (tp + fp) if (tp + fp) > 0 else (1.0 if fn == 0 else 0.0)
         rSpec = tp / (tp + fn) if (tp + fn) > 0 else 1.0
         perSpecPrecision.append(pSpec)
@@ -125,20 +125,20 @@ def evaluatePeakFinder(
         perSpecF1.append(fBetaScore(pSpec, rSpec, beta=1.0))
         perSpecFBeta.append(fBetaScore(pSpec, rSpec, beta=beta))
         allPositionErrors.append(match["positionErrors"])
-        
-        # Calibration readiness (only meaningful on spectra that actuall contain
+
+        # Calibration readiness (only meaningful on spectra that actually contain
         # >= minCalibrationPeaks)
         if vis["channel"].size >= minCalibrationPeaks:
             calReadyFlags.append(tp >= minCalibrationPeaks)
             cleanCalReadyFlags.append((tp >= minCalibrationPeaks) and (fp == 0))
-            
+
         matchedTrueMask = np.zeros(vis["channel"].size, dtype=bool)
         if match["matchedTrueIdx"].size > 0:
             matchedTrueMask[match["matchedTrueIdx"]] = True
         trueMatchedFlags.append(matchedTrueMask)
         trueSignifs.append(vis["significance"])
         truePeakTypes.append(vis["peakType"])
-        
+
         # Candidate matching for peak-level PR curve & Precision@K (ranked by confidence)
         candMatch = matchPeaks(candCh, vis["channel"], vis["fwhmChannels"], toleranceFwhmFraction=toleranceFwhmFraction)
         candIsTp = np.zeros(candCh.size, dtype=bool)
@@ -146,7 +146,7 @@ def evaluatePeakFinder(
             candIsTp[candMatch["matchedPredIdx"]] = True
         allPredScoresList.append(candScores)
         allPredTpList.append(candIsTp)
-        
+
         if candScores.size > 0 and vis["channel"].size >= 3:
             rankOrder = np.argsort(candScores)[::-1]
             top3 = candIsTp[rankOrder[:min(3, rankOrder.size)]]
@@ -154,7 +154,7 @@ def evaluatePeakFinder(
             if vis["channel"].size >= 5:
                 top5 = candIsTp[rankOrder[:min(5, rankOrder.size)]]
                 precAt5List.append(float(top5.mean()))
-                
+
         if computeChannelCurves:
             nLabels = int(dataset["numberOfLabels"][i])
             chTargets, chIgnore = buildChannelTargets(
@@ -169,22 +169,22 @@ def evaluatePeakFinder(
             valid = ~chIgnore
             channelTrueList.append(chTargets[valid])
             channelProbList.append(probs[valid].astype(np.float32))
-    
+
     inferSecondsPerSpectrum = (time.perf_counter() - startTime) / max(nSpectra, 1)
-    
+
     microPrecision = totalTp / max(totalTp + totalFp, 1)
     microRecall = totalTp / max(totalTp + totalFn, 1)
     microF1 = fBetaScore(microPrecision, microRecall, beta=1.00)
     microFBeta = fBetaScore(microPrecision, microRecall, beta=beta)
-    
+
     se = lambda arr: float(np.std(arr, ddof=1) / np.sqrt(len(arr))) if len(arr) > 1 else 0.0
     binSe = lambda flags: float(np.sqrt(np.mean(flags) * (1 - np.mean(flags)) / len(flags))) if len(flags) > 0 else np.nan
     posErr = np.concatenate(allPositionErrors) if allPositionErrors else np.array([])
-    
+
     allCandScores = np.concatenate(allPredScoresList) if allPredScoresList else np.array([])
     allCandTp = np.concatenate(allPredTpList) if allPredTpList else np.array([], dtype=bool)
     peakPrPrecision, peakPrRecall, peakAp = computePeakPrCurve(totalTp + totalFn, allCandScores, allCandTp)
-    
+
     results = {
         "name": model.name,
         "tp": totalTp, "fp": totalFp, "fn": totalFn,
@@ -217,13 +217,13 @@ def evaluatePeakFinder(
         "trueSignif": np.concatenate(trueSignifs) if trueSignifs else np.array([]),
         "truePeakType": np.concatenate(truePeakTypes) if truePeakTypes else np.array([], dtype=int)
     }
-    
+
     if computeChannelCurves:
         yChTrue = np.concatenate(channelTrueList)
         yChProb = np.concatenate(channelProbList)
         thr = getattr(model, "probThreshold", 0.5) if probThreshold is None else probThreshold
         yCHPred = (yChProb >= thr).astype(np.int8)
-        
+
         results["channelConfusionMatrix"] = confusion_matrix(yChTrue, yCHPred, labels=[0, 1])
         results["channelRocAuc"] = float(roc_auc_score(yChTrue, yChProb))
         results["channelPrAuc"] = float(average_precision_score(yChTrue, yChProb))
@@ -231,7 +231,7 @@ def evaluatePeakFinder(
         idxRoc = np.linspace(0, fpr.size - 1, min(400, fpr.size), dtype=int)
         results["channelRocFpr"] = fpr[idxRoc]
         results["channelRocTpr"] = tpr[idxRoc]
-        
+
         orderDesc = np.argsort(yChProb)[::-1]
         nSamples = yChTrue.size
         nPos = max(int(yChTrue.sum()), 1)
@@ -247,7 +247,7 @@ def saveEvaluationSummary(testResults, outputPath):
     summary = {}
     for modelName, res in testResults.items():
         summary[modelName] = {
-            k : (v.tolist() if isinstance(v, np.ndarray) else v)
+            k: (v.tolist() if isinstance(v, np.ndarray) else v)
             for k, v in res.items()
             if not isinstance(v, np.ndarray) or k == "channelConfusionMatrix"
         }
@@ -260,8 +260,8 @@ def saveEvaluationSummary(testResults, outputPath):
 
 def evaluateOnRealSpectrum(model, realCounts, handLabelledChannels=None, estimatedFwhmChannels=None):
     """
-    Run a trained peak finder on real OSCAR spectrum (calibrated or uncalibrated).
-    
+    Run a trained peak finder on a real OSCAR spectrum (calibrated or uncalibrated).
+
     LLM-assisted
     ------------
     Tool: Gemini (November 2026)
@@ -269,7 +269,7 @@ def evaluateOnRealSpectrum(model, realCounts, handLabelledChannels=None, estimat
     """
     probs = model.predictChannelProba(realCounts)
     predCh, predScores = model.predictPeaks(realCounts)
-    # Sort detected peaks from higher certainty to lowest for calibration prioritization
+    # Sort detected peaks from highest certainty to lowest for calibration prioritization
     rank = np.argsort(predScores)[::-1]
     output = {
         "predictedChannels": predCh[rank],

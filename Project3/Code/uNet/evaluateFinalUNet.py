@@ -32,7 +32,7 @@ UNET_FIGURES_DIR.mkdir(parents=True, exist_ok=True)
 
 def loadFinalUNet(runDir=None, device=None):
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-    uNetRunDir = Path(runDir) if runDir is not None else sorted(WEIGHTS_DIR.glob("UNet*"))[-1]
+    uNetRunDir = WEIGHTS_DIR / runDir if runDir is not None else sorted(WEIGHTS_DIR.glob("UNet*"))[-1]
     print(f"Loading 1D U-Net from: {uNetRunDir} (device={device})")
 
     params = u.loadParams(uNetRunDir)

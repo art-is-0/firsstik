@@ -1,5 +1,5 @@
 """
-Loading oscarSimulator datasets, and unpacking visible peak labels
+Loading oscarSimulator datasets and unpacking visible peak labels.
 """
 
 import json
@@ -8,10 +8,10 @@ import numpy as np
 from config import ALLOWED_PEAK_TYPES, DATASETS_DIR, MIN_SIGNIFICANCE, SIMULATOR_DIR
 
 
-def loadSimulatedSplit(splitName, datasetsDir=DATASETS_DIR, simulatorDir = SIMULATOR_DIR, maxSpectra=None):
+def loadSimulatedSplit(splitName, datasetsDir=DATASETS_DIR, simulatorDir=SIMULATOR_DIR, maxSpectra=None):
     """
     Load a dataset split written by oscarSimulator/simulate.py.
-    
+
     Parameters
     ----------
     splitName : str
@@ -20,13 +20,13 @@ def loadSimulatedSplit(splitName, datasetsDir=DATASETS_DIR, simulatorDir = SIMUL
         Directory containing '<splitName>.npz'.
     maxSpectra : int or None
         Optional cap on number of spectra loaded (for fast prototyping).
-        
+
     Returns
     -------
     dataset : dict
         Dictionary matching oscarSimulator/simulate.py keys, plus parsed
-        'peaktypes' and 'settings' dicts.
-    
+        'peakTypes' and 'settings' dicts.
+
     LLM-assisted
     ------------
     Tool: Gemini (November 2026)
@@ -41,10 +41,10 @@ def loadSimulatedSplit(splitName, datasetsDir=DATASETS_DIR, simulatorDir = SIMUL
         )
     with np.load(npzPath, allow_pickle=False) as raw:
         dataset = {key: raw[key] for key in raw.files}
-        
+
     dataset["settings"] = json.loads(str(dataset["settingsJson"]))
     dataset["peakTypes"] = json.loads(str(dataset["peakTypesJson"]))
-    
+
     if maxSpectra is not None and maxSpectra < dataset["counts"].shape[0]:
         skipKeys = {"settingsJson", "peakTypesJson", "seedInfo", "settings", "peakTypes"}
         for key in list(dataset.keys()):
@@ -54,24 +54,24 @@ def loadSimulatedSplit(splitName, datasetsDir=DATASETS_DIR, simulatorDir = SIMUL
 
 
 def getVisiblePeaks(
-    dataset, 
-    spectrumIndex, 
+    dataset,
+    spectrumIndex,
     minSignificance=MIN_SIGNIFICANCE,
     allowedPeakTypes=ALLOWED_PEAK_TYPES
 ):
     """
     Extract valid, visible peak labels for one spectrum from an oscarSimulator
     dataset.
-    
+
     Parameters
     ----------
     allowedPeakTypes : sequence of int or None
-        If provided (e.g. (0, 1, 2) to match Dataset/spectrum_loader.py), keep
+        If provided (e.g. (0, 1, 2) to match spectrum_loader.py), keep
         only those labelPeakType codes. None keeps all peak types.
-    
+
     Returns
     -------
-    dict with arrays: channel, fwhmChannels, significance, peakTypes, keVEnergy, area
+    dict with arrays: channel, fwhmChannels, significance, peakType, keVEnergy, area
     """
     nLabels = int(dataset["numberOfLabels"][spectrumIndex])
     channels = dataset["labelChannel"][spectrumIndex, :nLabels]
@@ -80,11 +80,11 @@ def getVisiblePeaks(
     peakTypes = dataset["labelPeakType"][spectrumIndex, :nLabels]
     keVEnergies = dataset["labelKeVEnergy"][spectrumIndex, :nLabels]
     areas = dataset["labelArea"][spectrumIndex, :nLabels]
-    
+
     keep = np.isfinite(channels) & (signifs > minSignificance)
     if allowedPeakTypes is not None:
         keep &= np.isin(peakTypes, allowedPeakTypes)
-    
+
     return {
         "channel": channels[keep],
         "fwhmChannels": fwhms[keep],

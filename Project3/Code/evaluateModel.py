@@ -1,6 +1,6 @@
 """
-Evaluation functions for any peak-finding model (Random Forest, Logistic 
-Regression, 1D U-Net, scipy.find_peaks) on validation.npz, test.npz, or real 
+Evaluation functions for any peak-finding model (Random Forest, Logistic
+Regression, 1D U-Net, scipy.find_peaks) on validation.npz, test.npz, or real
 measured OSCAR spectra.
 
 LLM-assisted
@@ -13,24 +13,22 @@ Role: Extended Random Forest threshold tuning, simulated split evaluation, and
 #   Imports
 # ==============================================================================
 
-from pathlib import Path
-
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.lines import Line2D
 
 import plotParams
 from config import FIGURES_DIR, LABELS, METRICS_DIR, SIGNIFICANCE
 from data.datasets import loadSimulatedSplit
+from detector import LaBr3Detector
 from models.evaluation import evaluatePeakFinder, saveEvaluationSummary
-from models.peakFinder import(
+from models.matching import matchPeaks
+from models.peakFinder import (
     ExternalProbaPeakFinder,
     ScipyFindPeaksBaseline,
-    extractPeaksFromProbabilities
+    extractPeaksFromProbabilities,
 )
 from plotting import plotSpectrumComparison
-from matplotlib.lines import Line2D
-from detector import LaBr3Detector
-from models.matching import matchPeaks
 
 # ==============================================================================
 
@@ -38,7 +36,7 @@ def sweepValidationThreshold(valProbs, valData, thresholds=None, modelName="Mode
     """Sweep probThreshold on validation.npz and return (bestThr, curveDict)."""
     if thresholds is None:
         thresholds = np.linspace(0.30, 0.85, 12)
-    
+
     pList, rList, f05List, f1List, calList = [], [], [], [], []
     print(f"\n[{modelName}] Validation threshold sweep:")
     print(f"{'Thr':>5s} | {'Precision':>11s} | {'Recall':>11s} | {'F0.5':>11s} | {'F1':>11s} | {'Cal≥3':>7s}")
@@ -58,7 +56,7 @@ def sweepValidationThreshold(valProbs, valData, thresholds=None, modelName="Mode
             f"{r['meanFBeta']:.3f}±{r['seFBeta']:.3f} | "
             f"{r['meanF1']:.3f}±{r['seF1']:.3f} | {100 * r['calReadyRate']:6.1f}%"
         )
-    
+
     bestThr = float(thresholds[int(np.argmax(f05List))])
     print(f"Selected validation threshold (max F0.5): probThreshold = {bestThr:.2f}")
     return bestThr, {
@@ -84,18 +82,18 @@ def evaluateSavedProbs(
     Evaluate any model's (N, 8192) probabilities vs. scipy.find_peaks on a split.
     """
     data = loadSimulatedSplit(split, maxSpectra=probs.shape[0])
-    
+
     if probThreshold is None:
         if split != "validation":
             raise ValueError("Pass a frozen validation probThreshold when evaluating on test!")
         probThreshold, _ = sweepValidationThreshold(probs, data, modelName=modelName)
-        
+
     modelAdapter = ExternalProbaPeakFinder(
-        probs, name=modelName, probThreshold=float(probThreshold), 
+        probs, name=modelName, probThreshold=float(probThreshold),
         fitTimeSeconds=fitTimeSeconds, complexity=complexity
     )
     spBase = ScipyFindPeaksBaseline(prominenceSigma=3.5, heightSigma=3.0)
-    
+
     results = {}
     print(f"\n=== {split.upper()} EVALUATION: {modelName} (thr={probThreshold:.2f}) ===")
     print(f"{'Model':<18s} | {'Peak P':>11s} | {'Peak R':>11s} | {'F0.5':>11s} | {'F1':>11s} | "
@@ -117,12 +115,12 @@ def evaluateSavedProbs(
             f"{res['precisionAt3']:6.3f} | {100 * res['calReadyRate']:6.1f}% | "
             f"{res['peakAp']:6.3f} | {res['maeChannels']:5.2f}"
         )
-    
+
     tag = savePrefix or modelName.lower().replace(" ", "-")
     outJson = METRICS_DIR / f"{split}_{tag}_summary.json"
     saveEvaluationSummary(results, outJson)
     print(f"Saved summary -> {outJson}")
-    
+
     plotSpectrumComparison(
         data["counts"][0],
         [(modelName, probs[0], float(probThreshold))],

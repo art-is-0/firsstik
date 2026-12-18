@@ -1,6 +1,6 @@
 """
 Generalized peak-finder wrapper for scikit-learn models, scipy.find_peaks, and
-external models (e.g. UNet).
+external models (e.g. 1D U-Net).
 """
 
 import time
@@ -9,7 +9,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d
 from scipy.signal import find_peaks
 
-import config
+import config  # noqa: F401 (adds SIMULATOR_DIR to sys.path)
 from background_estimation import snipBackground
 from data.features import extractChannelFeatures
 from models.matching import extractPeaksFromProbabilities
@@ -17,12 +17,12 @@ from models.matching import extractPeaksFromProbabilities
 
 class PeakFinderPipeline:
     """
-    Generalized wrapper so any scikit-learn/XGBoost classifier works identically
+    Generalized wrapper so any scikit-learn classifier works identically
     for peak finding.
-    
+
     Compatible with RandomForestClassifier, LogisticRegression (in a Pipeline),
-    HistGradientBoostingClassifier, XGBClassifier, etc.
-    
+    etc.
+
     LLM-assisted
     ------------
     Tool: Gemini (November 2026)
@@ -30,7 +30,7 @@ class PeakFinderPipeline:
         inspired by our group's goal of sharing one evaluation framework
         across models.
     """
-    
+
     def __init__(
         self,
         estimator,
@@ -47,14 +47,14 @@ class PeakFinderPipeline:
         self.smoothSigma = smoothSigma
         self.featureKwargs = featureKwargs or {}
         self.fitTimeSeconds_ = np.nan
-    
+
     def fitTabular(self, xTrain, yTrain):
         """Fit the underlying classifier on pre-extracted tabular features."""
         startTime = time.perf_counter()
         self.estimator.fit(xTrain, yTrain)
         self.fitTimeSeconds_ = time.perf_counter() - startTime
         return self
-    
+
     def predictChannelProba(self, counts, precomputedFeatures=None, spectrumIndex=None):
         """Return per-channel peak probability curve of shape (numberOfChannels,)."""
         features = (
@@ -62,7 +62,7 @@ class PeakFinderPipeline:
             else extractChannelFeatures(counts, **self.featureKwargs)
         )
         return self.estimator.predict_proba(features)[:, 1]
-    
+
     def predictPeaks(self, counts, probThreshold=None, precomputedFeatures=None, spectrumIndex=None):
         """Predict fractional peak positions and confidence scores for one spectrum."""
         threshold = self.probThreshold if probThreshold is None else probThreshold
@@ -73,9 +73,9 @@ class PeakFinderPipeline:
             minDistanceChannels=self.minDistanceChannels,
             smoothSigma=self.smoothSigma
         )
-    
+
     def complexitySummary(self):
-        """Report model parameter/node count as required by Project 3 Path B part c."""
+        """Report model parameter/node count for complexity comparison."""
         est = self.estimator
         if hasattr(est, "estimators_"):
             totalNodes = sum(tree.tree_.node_count for tree in est.estimators_)
@@ -87,23 +87,23 @@ class PeakFinderPipeline:
                 nParams = finalStep.coef_.size + finalStep.intercept_.size
                 return f"{nParams} linear weights"
         return type(est).__name__
-    
-    
+
+
 class ExternalProbaPeakFinder:
     """
-    Adapter to evaluate any external model's saved per-channel probabilities
-    
+    Adapter to evaluate any external model's saved per-channel probabilities.
+
     Pass `probaArray` of shape (numberOfSpectra, numberOfChannels) - e.g.
     `torch.sigmoid(logits)` from `UNet.py` - and evaluate it with the exact same
     `evaluatePeakFinder()` metrics and plots.
-    
+
     LLM-assisted
     ------------
     Tool: Gemini (December 2026)
-    Role: Created lightweight adapter so PyTorch UNet/CNN outputs plug directly
+    Role: Created lightweight adapter so PyTorch U-Net outputs plug directly
         into our shared evaluator.
     """
-    
+
     def __init__(
         self,
         probaArray,
@@ -121,12 +121,12 @@ class ExternalProbaPeakFinder:
         self.smoothSigma = smoothSigma
         self.fitTimeSeconds_ = fitTimeSeconds
         self._complexity = complexity
-        
+
     def predictChannelProba(self, counts, precomputedFeatures=None, spectrumIndex=None):
         if spectrumIndex is None:
             raise ValueError("ExternalProbaPeakFinder requires spectrumIndex.")
         return self.probaArray[spectrumIndex]
-    
+
     def predictPeaks(self, counts, probThreshold=None, precomputedFeatures=None, spectrumIndex=None):
         threshold = self.probThreshold if probThreshold is None else probThreshold
         probs = self.predictChannelProba(counts, spectrumIndex=spectrumIndex)
@@ -136,21 +136,21 @@ class ExternalProbaPeakFinder:
             minDistanceChannels=self.minDistanceChannels,
             smoothSigma=self.smoothSigma
         )
-        
+
     def complexitySummary(self):
         return self._complexity
-    
+
 
 class ScipyFindPeaksBaseline:
     """
     Classical baseline using SNIP background subtraction + scipy.signal.find_peaks.
-    
+
     LLM-assisted
     ------------
     Tool: Gemini (November 2026)
-    Role: Implemented classical find_peaks baseline on Poisson-standardized SNIP rediduals.
+    Role: Implemented classical find_peaks baseline on Poisson-standardized SNIP residuals.
     """
-    
+
     def __init__(
         self,
         prominenceSigma=3.5,
@@ -167,19 +167,19 @@ class ScipyFindPeaksBaseline:
         self.snipHalfWindow = snipHalfWindow
         self.name = name
         self.fitTimeSeconds_ = 0.0
-        
+
     def _localZScore(self, counts):
         countsFloat = np.asarray(counts, dtype=float)
         preSmooth = gaussian_filter1d(countsFloat, sigma=2.0, mode="nearest")
         bg = np.maximum(snipBackground(preSmooth, maxHalfWindow=self.snipHalfWindow, useLogLogSqrt=True), 0.0)
         zRaw = (countsFloat - bg) / np.sqrt(np.maximum(bg, 1.0))
         return gaussian_filter1d(zRaw, sigma=self.smoothSigma, mode="nearest")
-    
+
     def predictChannelProba(self, counts, precomputedFeatures=None, spectrumIndex=None):
         """Map smoothed local z-score monotonically to (0, 1) via a sigmoid for ROC/PR curves."""
         zScore = self._localZScore(counts)
         return 1.0 / (1.0 + np.exp(-np.clip((zScore - self.heightSigma) / 1.5, -30.0, 30.0)))
-    
+
     def predictPeaks(self, counts, probThreshold=None, precomputedFeatures=None, spectrumIndex=None, lowThreshold=False):
         zScore = self._localZScore(counts)
         height = 0.5 if lowThreshold else self.heightSigma
@@ -194,6 +194,6 @@ class ScipyFindPeaksBaseline:
             return np.array([], dtype="float"), np.array([], dtype="float")
         scores = properties["prominences"]
         return peakIndices.astype(float) + 0.5, scores
-    
+
     def complexitySummary(self):
         return "4 hand-tuned parameters (non-learned)"

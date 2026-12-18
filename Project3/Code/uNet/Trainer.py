@@ -175,12 +175,6 @@ class Trainer:
     def _comparatorInitialization(self, metricMinMax: Literal["max", "min"] = "max"):
         """
         Creates is_better attribute based on if tracking_metric is a maximum or minimum
-        
-        LLM-assisted
-        ------------
-        Tool: Claude Sonnet 4.6 (April 2026)
-        Role: Generated the code in the function.
-        Modifications: Changed that metric_min_max must equal 'max' and 'min' and changed the comment".
         """
         if metricMinMax == "max":
             self.isBetter = lambda current, best: current > best
